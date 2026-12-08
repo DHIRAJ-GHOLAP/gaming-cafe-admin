@@ -58,7 +58,7 @@ export default function LoginPage() {
             <Gamepad2 className="h-6 w-6" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-50">
-            GAMING CAFE COMMAND
+            MULTIVERSE
           </h1>
           <p className="text-xs uppercase tracking-[0.2em] text-zinc-400">
             Floor Operations &amp; Admin Terminal

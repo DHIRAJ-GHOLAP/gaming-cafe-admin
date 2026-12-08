@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 -- 2. Cafe Global Settings (Editable)
 CREATE TABLE IF NOT EXISTS cafe_settings (
   id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  cafe_name TEXT NOT NULL DEFAULT 'Gaming Cafe',
+  cafe_name TEXT NOT NULL DEFAULT 'Multiverse',
   maps_url TEXT DEFAULT '',
   default_booking_reminder TEXT NOT NULL DEFAULT 'Please bring your own headphones and arrive 5 mins early.',
   currency_symbol TEXT NOT NULL DEFAULT '₹',
@@ -184,7 +184,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DE
 -- ============================================================================
 -- Seed Default Cafe Settings & 5 Initial Stations
 -- ============================================================================
-INSERT INTO cafe_settings (id, cafe_name) VALUES (1, 'Gaming Cafe') ON CONFLICT DO NOTHING;
+INSERT INTO cafe_settings (id, cafe_name) VALUES (1, 'Multiverse') ON CONFLICT DO NOTHING;
+-- Rename the seeded placeholder if the schema was applied before branding was set.
+UPDATE cafe_settings SET cafe_name = 'Multiverse' WHERE id = 1 AND cafe_name = 'Gaming Cafe';
 
 -- Room layout: right wall holds the 2 PS5s then the 2 simulators at the far
 -- end of the room; the left wall holds 1 PS5 and the RC play area.

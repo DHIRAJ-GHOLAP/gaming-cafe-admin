@@ -6,7 +6,7 @@ import type { CafeSettings, Profile } from '@/types/database';
 
 const FALLBACK_SETTINGS: CafeSettings = {
   id: 1,
-  cafe_name: 'Gaming Cafe',
+  cafe_name: 'Multiverse',
   maps_url: '',
   default_booking_reminder: 'Please bring your own headphones and arrive 5 mins early.',
   currency_symbol: '₹',

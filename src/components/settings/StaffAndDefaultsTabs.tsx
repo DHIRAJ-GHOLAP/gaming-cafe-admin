@@ -330,7 +330,7 @@ export function CafeDefaultsTab({
       .from('cafe_settings')
       .upsert({
         id: 1,
-        cafe_name: settings.cafe_name.trim() || 'Gaming Cafe',
+        cafe_name: settings.cafe_name.trim() || 'Multiverse',
         maps_url: settings.maps_url?.trim() || '',
         default_booking_reminder: settings.default_booking_reminder.trim(),
         currency_symbol: settings.currency_symbol.trim() || '₹',

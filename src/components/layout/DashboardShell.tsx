@@ -142,7 +142,7 @@ export function DashboardShell({
       <aside className="hidden lg:flex lg:w-56 lg:flex-col border-r border-[#1e1e22] shrink-0">
         <div className="h-14 px-5 flex items-center">
           <span className="text-[13px] font-medium truncate text-zinc-200">
-            {settings.cafe_name || 'Gaming Cafe'}
+            {settings.cafe_name || 'Multiverse'}
           </span>
         </div>
 
@@ -180,7 +180,7 @@ export function DashboardShell({
           <aside className="relative z-10 w-60 max-w-[85vw] flex flex-col bg-[#0b0b0d] border-r border-[#1e1e22]">
             <div className="h-14 px-4 flex items-center justify-between">
               <span className="text-[13px] font-medium truncate">
-                {settings.cafe_name || 'Gaming Cafe'}
+                {settings.cafe_name || 'Multiverse'}
               </span>
               <button
                 type="button"
@@ -219,7 +219,7 @@ export function DashboardShell({
               <Menu className="h-4 w-4" />
             </button>
             <span className="lg:hidden text-[13px] truncate">
-              {settings.cafe_name || 'Gaming Cafe'}
+              {settings.cafe_name || 'Multiverse'}
             </span>
             <span className="hidden sm:flex items-center gap-1.5 text-[10px] uppercase tracking-[0.14em] text-zinc-600">
               <span

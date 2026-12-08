@@ -64,7 +64,7 @@ export default async function SettingsPage() {
 
   const safeSettings: CafeSettings = settings ?? {
     id: 1,
-    cafe_name: 'Gaming Cafe',
+    cafe_name: 'Multiverse',
     maps_url: '',
     default_booking_reminder: 'Please bring your own headphones and arrive 5 mins early.',
     currency_symbol: '₹',

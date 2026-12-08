@@ -25,5 +25,10 @@
   },
   "observability": {
     "enabled": true
+  },
+  "vars": {
+    "NEXT_PUBLIC_SUPABASE_URL": "https://nfwdrzynxpsabxwzamtz.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_lMKjN7OuikhdI5Iteb6xgQ_5_w_Q24z",
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_lMKjN7OuikhdI5Iteb6xgQ_5_w_Q24z"
   }
 }

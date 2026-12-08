@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Gaming Cafe Command | Operations & Floor Board',
-  description: 'Config-driven Gaming Cafe Floor Dashboard, Billing & Operations System',
+  title: 'Multiverse | Floor Operations & Admin',
+  description: 'Config-driven floor dashboard, billing & operations system for Multiverse gaming cafe',
 };
 
 export default function RootLayout({
