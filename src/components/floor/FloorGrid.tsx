@@ -2,22 +2,10 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import {
-  Keyboard,
-  Layers,
-  LayoutGrid,
-  Settings,
-  X,
-  Clock,
-  Phone,
-  Sparkles,
-} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
 import { computeSessionBill, resolveStationVisualStatus } from '@/lib/billing';
 import { StationCard } from '@/components/floor/StationCard';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import type {
   Booking,
   CafeSettings,
@@ -27,6 +15,7 @@ import type {
   Session,
   SessionFoodOrder,
   Station,
+  StationCategory,
 } from '@/types/database';
 
 interface FloorGridProps {
@@ -40,12 +29,21 @@ interface FloorGridProps {
   initialCustomers: Customer[];
 }
 
-const ZONE_ORDER: FloorZone[] = ['left', 'center', 'right', 'front'];
-const ZONE_TITLES: Record<FloorZone, string> = {
-  left: 'Left Zone',
-  center: 'Center Zone',
-  right: 'Right Zone',
-  front: 'Front Zone',
+// Right wall runs near → far: the two PS5s sit by the entrance and the two
+// simulators are at the end of the room. The left wall holds the PS5 and the
+// RC play area.
+const WALL_ORDER: Record<StationCategory, number> = {
+  ps5: 0,
+  other: 1,
+  rc_zone: 2,
+  driving_sim: 3,
+};
+
+const OTHER_ZONE_TITLES: Record<FloorZone, string> = {
+  left: 'Left wall',
+  center: 'Center',
+  right: 'Right wall',
+  front: 'Front',
 };
 
 export function FloorGrid({
@@ -173,6 +171,25 @@ export function FloorGrid({
     [stations]
   );
 
+  const wallStations = (zone: 'left' | 'right') =>
+    orderedStations
+      .filter((s) => s.floor_zone === zone)
+      .sort(
+        (a, b) =>
+          WALL_ORDER[a.category] - WALL_ORDER[b.category] ||
+          a.grid_order - b.grid_order
+      );
+
+  const leftWall = useMemo(() => wallStations('left'), [orderedStations]);
+  const rightWall = useMemo(() => wallStations('right'), [orderedStations]);
+  const otherStations = useMemo(
+    () =>
+      orderedStations.filter(
+        (s) => s.floor_zone !== 'left' && s.floor_zone !== 'right'
+      ),
+    [orderedStations]
+  );
+
   const sessionByStation = useMemo(() => {
     const map = new Map<string, Session>();
     for (const s of sessions) {
@@ -294,217 +311,213 @@ export function FloorGrid({
         })
       : null;
 
+  const renderStation = (station: Station) => {
+    const activeSession = sessionByStation.get(station.id);
+    return (
+      <StationCard
+        key={station.id}
+        station={station}
+        activeSession={activeSession}
+        customer={
+          activeSession
+            ? customersMap.get(activeSession.customer_phone)
+            : undefined
+        }
+        upcomingBooking={upcomingBookingByStation.get(station.id)}
+        foodSubtotal={
+          activeSession
+            ? foodSubtotalBySession.get(activeSession.id) || 0
+            : 0
+        }
+        gamesMap={gamesMap}
+        currencySymbol={settings.currency_symbol}
+        nowMs={nowMs}
+        selected={selectedStation?.id === station.id}
+        onSelect={setSelectedStation}
+      />
+    );
+  };
+
   return (
     <div className="space-y-6">
-      {/* Header & Summary Strip */}
-      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-50">
-            Live Floor Board
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+          <h1 className="text-lg font-medium tracking-tight text-zinc-100">
+            Floor
           </h1>
-          <p className="text-sm text-zinc-400">
-            {settings.cafe_name} &bull; {summary.total} active stations synced in real time
-          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
+            <span>
+              <span className="tabular-nums text-zinc-300">{summary.empty}</span>{' '}
+              open
+            </span>
+            <span>
+              <span className="tabular-nums text-zinc-300">
+                {summary.occupied}
+              </span>{' '}
+              in use
+            </span>
+            <span>
+              <span className="tabular-nums text-zinc-300">
+                {summary.endingSoon}
+              </span>{' '}
+              ending
+            </span>
+            <span>
+              <span className="tabular-nums text-zinc-300">
+                {summary.preBooked}
+              </span>{' '}
+              booked
+            </span>
+            <span className="tabular-nums">
+              {summary.total} stations &middot; {settings.cafe_name}
+            </span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 tabular-nums">
-            {summary.empty} Available
-          </div>
-          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 tabular-nums">
-            {summary.occupied} Occupied
-          </div>
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 tabular-nums">
-            {summary.endingSoon} Ending Soon
-          </div>
-          <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-300 tabular-nums">
-            {summary.preBooked} Pre-Booked
-          </div>
-
-          <Button
-            variant="outline"
-            size="sm"
+        <div className="flex items-center gap-3 text-[11px]">
+          <button
+            type="button"
             onClick={() => setGroupByZone((v) => !v)}
-            className="ml-1"
+            className="text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
           >
-            {groupByZone ? (
-              <>
-                <LayoutGrid className="h-3.5 w-3.5" />
-                Flat Grid
-              </>
-            ) : (
-              <>
-                <Layers className="h-3.5 w-3.5" />
-                By Zone
-              </>
-            )}
-          </Button>
-        </div>
-      </div>
-
-      {/* Quick Slot Selector Bar */}
-      <div className="rounded-xl border border-zinc-800/90 bg-[#111114] p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 mr-1">
-            <Keyboard className="h-3.5 w-3.5" />
-            Quick Jump:
-          </span>
-          {orderedStations.map((station) => {
-            const { status } = resolveStationVisualStatus(
-              sessionByStation.get(station.id),
-              upcomingBookingByStation.get(station.id),
-              nowMs
-            );
-            const dotColor =
-              status === 'EMPTY'
-                ? 'bg-emerald-400'
-                : status === 'ENDING_SOON'
-                  ? 'bg-amber-400'
-                  : status === 'PRE_BOOKED'
-                    ? 'bg-sky-400'
-                    : status === 'PAUSED'
-                      ? 'bg-amber-300'
-                      : 'bg-rose-400';
-
-            return (
-              <button
-                key={station.id}
-                type="button"
-                onClick={() => setSelectedStation(station)}
-                className={cn(
-                  'inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-mono font-semibold tabular-nums transition-colors cursor-pointer',
-                  selectedStation?.id === station.id
-                    ? 'border-zinc-300 bg-zinc-800 text-white'
-                    : 'border-zinc-800 bg-[#09090B] text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900'
-                )}
-              >
-                <span className={cn('h-2 w-2 rounded-full', dotColor)} />
-                #{station.slot_number} {station.name}
-              </button>
-            );
-          })}
-        </div>
-
-        {isOwnerRole && (
-          <Link
-            href="/settings"
-            className="text-xs text-zinc-400 hover:text-emerald-300 inline-flex items-center gap-1.5"
-          >
-            <Settings className="h-3.5 w-3.5" />
-            Configure Slots
-          </Link>
-        )}
-      </div>
-
-      {/* Empty state if no active stations */}
-      {orderedStations.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-zinc-800 bg-[#111114] p-12 text-center space-y-3">
-          <p className="text-zinc-300 font-medium">No active stations configured.</p>
+            {groupByZone ? 'List view' : 'Room view'}
+          </button>
           {isOwnerRole && (
-            <Link href="/settings">
-              <Button size="sm">Add Stations in Settings</Button>
+            <Link
+              href="/settings"
+              className="text-zinc-500 hover:text-zinc-200 transition-colors"
+            >
+              Slots
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* Slot index */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {orderedStations.map((station) => {
+          const { status } = resolveStationVisualStatus(
+            sessionByStation.get(station.id),
+            upcomingBookingByStation.get(station.id),
+            nowMs
+          );
+          const dot =
+            status === 'EMPTY'
+              ? 'bg-emerald-400'
+              : status === 'ENDING_SOON' || status === 'PAUSED'
+                ? 'bg-amber-400'
+                : status === 'PRE_BOOKED'
+                  ? 'bg-sky-400'
+                  : 'bg-rose-400';
+
+          return (
+            <button
+              key={station.id}
+              type="button"
+              onClick={() => setSelectedStation(station)}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-md border border-[#1e1e22] px-2 py-1 text-[11px] font-mono tabular-nums text-zinc-400 transition-colors hover:border-[#34343a] hover:text-zinc-100 cursor-pointer',
+                selectedStation?.id === station.id &&
+                  'border-[#5a5a63] text-zinc-100'
+              )}
+              title={`${station.name} — press ${station.slot_number}`}
+            >
+              <span className={cn('h-1.5 w-1.5 rounded-full', dot)} />
+              {station.slot_number}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Empty state */}
+      {orderedStations.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-[#1e1e22] p-12 text-center">
+          <p className="text-sm text-zinc-400">No active stations configured.</p>
+          {isOwnerRole && (
+            <Link
+              href="/settings"
+              className="mt-2 inline-block text-xs text-zinc-500 hover:text-zinc-200"
+            >
+              Add stations in settings
             </Link>
           )}
         </div>
       ) : groupByZone ? (
-        <div className="space-y-6">
-          {ZONE_ORDER.map((zone) => {
-            const zoneStations = orderedStations.filter(
-              (s) => s.floor_zone === zone
-            );
-            if (zoneStations.length === 0) return null;
+        /* Room view: left wall on the left, right wall on the right */
+        <div className="rounded-xl border border-[#1e1e22] bg-[#0b0b0d] p-4 lg:p-6">
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <section className="space-y-3">
+              <div className="flex items-baseline justify-between border-b border-[#1e1e22] pb-2">
+                <h2 className="text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+                  Left wall
+                </h2>
+                <span className="font-mono text-[10px] text-zinc-600 tabular-nums">
+                  {leftWall.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {leftWall.map(renderStation)}
+              </div>
+            </section>
 
-            return (
-              <section key={zone} className="space-y-3">
-                <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
-                  <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-zinc-400">
-                    {ZONE_TITLES[zone]} ({zoneStations.length})
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {zoneStations.map((station) => {
-                    const activeSession = sessionByStation.get(station.id);
-                    return (
-                      <StationCard
-                        key={station.id}
-                        station={station}
-                        activeSession={activeSession}
-                        customer={
-                          activeSession
-                            ? customersMap.get(activeSession.customer_phone)
-                            : undefined
-                        }
-                        upcomingBooking={upcomingBookingByStation.get(station.id)}
-                        foodSubtotal={
-                          activeSession
-                            ? foodSubtotalBySession.get(activeSession.id) || 0
-                            : 0
-                        }
-                        gamesMap={gamesMap}
-                        currencySymbol={settings.currency_symbol}
-                        nowMs={nowMs}
-                        selected={selectedStation?.id === station.id}
-                        onSelect={setSelectedStation}
-                      />
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })}
+            <section className="space-y-3 xl:border-l xl:border-[#1e1e22] xl:pl-6">
+              <div className="flex items-baseline justify-between border-b border-[#1e1e22] pb-2">
+                <h2 className="text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+                  Right wall
+                </h2>
+                <span className="font-mono text-[10px] text-zinc-600 tabular-nums">
+                  {rightWall.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                {rightWall.map(renderStation)}
+              </div>
+              <p className="text-[10px] text-zinc-600">
+                Far end of the room &rarr;
+              </p>
+            </section>
+          </div>
+
+          {otherStations.length > 0 && (
+            <section className="mt-6 space-y-3 border-t border-[#1e1e22] pt-4">
+              <h2 className="text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+                {OTHER_ZONE_TITLES.center} / {OTHER_ZONE_TITLES.front}
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                {otherStations.map(renderStation)}
+              </div>
+            </section>
+          )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {orderedStations.map((station) => {
-            const activeSession = sessionByStation.get(station.id);
-            return (
-              <StationCard
-                key={station.id}
-                station={station}
-                activeSession={activeSession}
-                customer={
-                  activeSession
-                    ? customersMap.get(activeSession.customer_phone)
-                    : undefined
-                }
-                upcomingBooking={upcomingBookingByStation.get(station.id)}
-                foodSubtotal={
-                  activeSession
-                    ? foodSubtotalBySession.get(activeSession.id) || 0
-                    : 0
-                }
-                gamesMap={gamesMap}
-                currencySymbol={settings.currency_symbol}
-                nowMs={nowMs}
-                selected={selectedStation?.id === station.id}
-                onSelect={setSelectedStation}
-              />
-            );
-          })}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          {orderedStations.map(renderStation)}
         </div>
       )}
 
-      {/* Phase 1 Slide-Over Station Preview Drawer (Full editable SessionDrawer in Phase 2) */}
+      {/* Station preview drawer */}
       {selectedStation && (
         <div className="fixed inset-0 z-50 flex justify-end">
           <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/70"
             onClick={() => setSelectedStation(null)}
           />
-          <div className="relative z-10 w-full max-w-md bg-[#0C0C0E] border-l border-zinc-800 h-full flex flex-col justify-between p-6 overflow-y-auto">
-            <div className="space-y-5">
-              <div className="flex items-start justify-between gap-3 border-b border-zinc-800 pb-4">
+          <div className="relative z-10 w-full max-w-md bg-[#0b0b0d] border-l border-[#1e1e22] h-full flex flex-col justify-between p-6 overflow-y-auto">
+            <div className="space-y-6">
+              <div className="flex items-start justify-between gap-3 border-b border-[#1e1e22] pb-4">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-lg font-bold text-emerald-400">
-                      #{selectedStation.slot_number}
-                    </span>
-                    <h2 className="text-lg font-bold text-zinc-50">
-                      {selectedStation.name}
-                    </h2>
-                  </div>
-                  <p className="text-xs text-zinc-400 mt-1 capitalize">
-                    {selectedStation.floor_zone} Zone &bull;{' '}
+                  <p className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                    #{String(selectedStation.slot_number).padStart(2, '0')}
+                  </p>
+                  <h2 className="text-base font-medium text-zinc-100">
+                    {selectedStation.name}
+                  </h2>
+                  <p className="text-[11px] text-zinc-500 mt-1">
+                    {selectedStation.floor_zone === 'left'
+                      ? 'Left wall'
+                      : 'Right wall'}{' '}
+                    &middot;{' '}
                     {formatCurrency(
                       selectedStation.hourly_rate,
                       settings.currency_symbol
@@ -512,102 +525,62 @@ export function FloorGrid({
                     /hr
                   </p>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
+                <button
+                  type="button"
                   onClick={() => setSelectedStation(null)}
+                  className="text-xs text-zinc-500 hover:text-zinc-200 cursor-pointer"
                 >
-                  <X className="h-5 w-5" />
-                </Button>
+                  Close
+                </button>
               </div>
 
               {selectedSession && selectedVisual?.timer && selectedBill ? (
-                <div className="space-y-4">
-                  <Badge variant="rose">Active Session Synced</Badge>
-                  <div className="rounded-xl border border-zinc-800 bg-[#111114] p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-zinc-400 flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5" />
-                        Elapsed Time
-                      </span>
-                      <span className="font-mono text-lg font-bold tabular-nums">
-                        {formatDurationClock(selectedVisual.timer.elapsedSeconds)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-zinc-400 flex items-center gap-1.5">
-                        <Phone className="h-3.5 w-3.5" />
-                        Customer
-                      </span>
-                      <span className="font-mono text-sm text-zinc-200">
-                        {selectedSession.customer_phone}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between border-t border-zinc-800 pt-3">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                        Live Total
-                      </span>
-                      <span className="font-mono text-xl font-bold tabular-nums text-emerald-300">
-                        {formatCurrency(
-                          selectedBill.netPayable,
-                          settings.currency_symbol
-                        )}
-                      </span>
-                    </div>
+                <div className="space-y-2 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-zinc-500">Elapsed</span>
+                    <span className="font-mono tabular-nums text-zinc-100">
+                      {formatDurationClock(selectedVisual.timer.elapsedSeconds)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-zinc-500">Phone</span>
+                    <span className="font-mono text-zinc-300">
+                      {selectedSession.customer_phone}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-[#1e1e22] pt-2">
+                    <span className="text-zinc-500">Bill</span>
+                    <span className="font-mono tabular-nums text-zinc-100">
+                      {formatCurrency(
+                        selectedBill.netPayable,
+                        settings.currency_symbol
+                      )}
+                    </span>
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-2">
-                  <p className="text-sm font-semibold text-emerald-300 flex items-center gap-2">
-                    <Sparkles className="h-4 w-4" />
-                    Station Available
-                  </p>
-                  <p className="text-xs text-zinc-300">
-                    Hourly Rate:{' '}
-                    <span className="font-mono font-semibold">
-                      {formatCurrency(
-                        selectedStation.hourly_rate,
-                        settings.currency_symbol
-                      )}
-                      /hr
-                    </span>
-                    {selectedStation.extra_controller_rate > 0 && (
-                      <>
-                        {' '}
-                        &bull; Extra Controller:{' '}
-                        <span className="font-mono font-semibold">
-                          {formatCurrency(
-                            selectedStation.extra_controller_rate,
-                            settings.currency_symbol
-                          )}
-                          /hr
-                        </span>
-                      </>
+                <div className="space-y-1 text-sm">
+                  <p className="text-zinc-300">Open</p>
+                  <p className="text-[11px] text-zinc-500">
+                    {formatCurrency(
+                      selectedStation.hourly_rate,
+                      settings.currency_symbol
                     )}
+                    /hr
+                    {selectedStation.extra_controller_rate > 0 &&
+                      ` · extra pad ${formatCurrency(
+                        selectedStation.extra_controller_rate,
+                        settings.currency_symbol
+                      )}/hr`}
                   </p>
                 </div>
               )}
 
-              <div className="rounded-lg border border-zinc-800 bg-[#111114] p-4 text-xs text-zinc-400 space-y-1.5">
-                <p className="font-semibold text-zinc-200">
-                  Phase 1 Live Floor Preview
-                </p>
-                <p>
-                  Full session start, pause/resume, extend time, PS5 game tagging,
-                  food orders, and split checkout controls will be unlocked in{' '}
-                  <span className="text-emerald-300 font-medium">Phase 2</span>{' '}
-                  via <code className="text-zinc-200">SessionDrawer.tsx</code>.
-                </p>
-              </div>
+              <p className="text-[11px] leading-relaxed text-zinc-600">
+                Session start, pause, extend and checkout land in Phase 2
+                (SessionDrawer).
+              </p>
             </div>
-
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => setSelectedStation(null)}
-            >
-              Close Drawer (Esc)
-            </Button>
           </div>
         </div>
       )}

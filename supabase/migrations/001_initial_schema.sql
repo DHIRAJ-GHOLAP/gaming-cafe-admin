@@ -183,12 +183,15 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DE
 -- ============================================================================
 INSERT INTO cafe_settings (id, cafe_name) VALUES (1, 'Gaming Cafe') ON CONFLICT DO NOTHING;
 
+-- Room layout: right wall holds the 2 PS5s then the 2 simulators at the far
+-- end of the room; the left wall holds 1 PS5 and the RC play area.
 INSERT INTO stations (slot_number, name, category, floor_zone, grid_order, hourly_rate, extra_controller_rate) VALUES
-  (1, 'Driving Sim 1', 'driving_sim', 'right', 1, 300, 0),
-  (2, 'Driving Sim 2', 'driving_sim', 'right', 2, 300, 0),
-  (3, 'PS5 Station 1', 'ps5', 'left', 3, 200, 50),
-  (4, 'PS5 Station 2', 'ps5', 'center', 4, 200, 50),
-  (5, 'RC Toy Arena', 'rc_zone', 'front', 5, 250, 0)
+  (1, 'Simulator 1', 'driving_sim', 'right', 3, 300, 0),
+  (2, 'Simulator 2', 'driving_sim', 'right', 4, 300, 0),
+  (3, 'PS5 · Right 1', 'ps5', 'right', 1, 200, 50),
+  (4, 'PS5 · Right 2', 'ps5', 'right', 2, 200, 50),
+  (5, 'PS5 · Left', 'ps5', 'left', 1, 200, 50),
+  (6, 'RC Play Area', 'rc_zone', 'left', 2, 250, 0)
 ON CONFLICT (slot_number) DO NOTHING;
 
 -- ============================================================================

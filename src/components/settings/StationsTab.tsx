@@ -34,10 +34,10 @@ const CATEGORY_LABELS: Record<StationCategory, string> = {
 };
 
 const ZONE_LABELS: Record<FloorZone, string> = {
-  left: 'Left Zone',
-  center: 'Center Zone',
-  right: 'Right Zone',
-  front: 'Front Zone',
+  left: 'Left wall',
+  right: 'Right wall',
+  center: 'Center',
+  front: 'Front',
 };
 
 export function StationsTab({

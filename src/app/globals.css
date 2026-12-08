@@ -1,13 +1,13 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-background: #09090B;
-  --color-foreground: #FAFAFA;
-  --color-card: #111114;
-  --color-card-foreground: #FAFAFA;
-  --color-border: #27272A;
-  --color-muted: #18181B;
-  --color-muted-foreground: #A1A1AA;
+  --color-background: #0a0a0b;
+  --color-foreground: #ededef;
+  --color-card: #0e0e10;
+  --color-card-foreground: #ededef;
+  --color-border: #1e1e22;
+  --color-muted: #141416;
+  --color-muted-foreground: #8b8b93;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -17,26 +17,26 @@
 }
 
 body {
-  background-color: #09090B;
-  color: #FAFAFA;
+  background-color: #0a0a0b;
+  color: #ededef;
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-@keyframes ending-pulse {
-  0%, 100% {
-    border-color: rgba(245, 158, 11, 0.9);
-    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35), 0 0 22px rgba(245, 158, 11, 0.16);
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
   }
   50% {
-    border-color: rgba(245, 158, 11, 0.35);
-    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.1), 0 0 8px rgba(245, 158, 11, 0.05);
+    opacity: 0.3;
   }
 }
 
 .animate-ending-soon {
-  animation: ending-pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  animation: soft-pulse 1.8s ease-in-out infinite;
 }
