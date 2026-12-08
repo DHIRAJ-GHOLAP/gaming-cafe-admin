@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
@@ -32,6 +32,8 @@ interface FloorGridProps {
   initialCustomers: Customer[];
   initialMenuItems: MenuItem[];
   profile: Profile;
+  /** Server clock at render time, so the first client render matches the HTML. */
+  initialNowMs: number;
 }
 
 // Right wall runs near → far: the two PS5s sit by the entrance and the two
@@ -43,6 +45,13 @@ const WALL_ORDER: Record<StationCategory, number> = {
   rc_zone: 2,
   driving_sim: 3,
 };
+
+function byWallPosition(a: Station, b: Station): number {
+  return (
+    WALL_ORDER[a.category] - WALL_ORDER[b.category] ||
+    a.grid_order - b.grid_order
+  );
+}
 
 const OTHER_ZONE_TITLES: Record<FloorZone, string> = {
   left: 'Left wall',
@@ -62,6 +71,7 @@ export function FloorGrid({
   initialCustomers,
   initialMenuItems,
   profile,
+  initialNowMs,
 }: FloorGridProps) {
   const [settings, setSettings] = useState<CafeSettings>(initialSettings);
   const [stations, setStations] = useState<Station[]>(initialStations);
@@ -72,11 +82,14 @@ export function FloorGrid({
   const [games, setGames] = useState<GameCatalogItem[]>(initialGames);
   const [customers, setCustomers] = useState<Customer[]>(initialCustomers);
   const [menuItems, setMenuItems] = useState<MenuItem[]>(initialMenuItems);
-  const [refreshTick, setRefreshTick] = useState(0);
+  // Refetch handle for writes made from the drawer. The realtime channel stays
+  // subscribed for other devices; re-subscribing here would drop events fired
+  // while the new channel was still connecting.
+  const refreshFloorRef = useRef<() => void>(() => {});
 
   const [groupByZone, setGroupByZone] = useState(true);
   const [selectedStation, setSelectedStation] = useState<Station | null>(null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(initialNowMs);
 
   // 1-second UI tick; calculations derive strictly from server timestamps
   useEffect(() => {
@@ -136,6 +149,8 @@ export function FloorGrid({
       if (nextSettings) setSettings(nextSettings);
     }
 
+    refreshFloorRef.current = refreshFloorData;
+
     const channel = supabase
       .channel('live-floor-sync')
       .on(
@@ -178,7 +193,7 @@ export function FloorGrid({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [refreshTick]);
+  }, []);
 
   const orderedStations = useMemo(
     () =>
@@ -188,17 +203,29 @@ export function FloorGrid({
     [stations]
   );
 
-  const wallStations = (zone: 'left' | 'right') =>
-    orderedStations
-      .filter((s) => s.floor_zone === zone)
-      .sort(
-        (a, b) =>
-          WALL_ORDER[a.category] - WALL_ORDER[b.category] ||
-          a.grid_order - b.grid_order
-      );
+  // Quick-jump chips follow slot numbers, not floor position.
+  const slotOrderedStations = useMemo(
+    () =>
+      [...stations]
+        .filter((s) => s.is_active)
+        .sort((a, b) => a.slot_number - b.slot_number),
+    [stations]
+  );
 
-  const leftWall = useMemo(() => wallStations('left'), [orderedStations]);
-  const rightWall = useMemo(() => wallStations('right'), [orderedStations]);
+  const leftWall = useMemo(
+    () =>
+      orderedStations
+        .filter((s) => s.floor_zone === 'left')
+        .sort(byWallPosition),
+    [orderedStations]
+  );
+  const rightWall = useMemo(
+    () =>
+      orderedStations
+        .filter((s) => s.floor_zone === 'right')
+        .sort(byWallPosition),
+    [orderedStations]
+  );
   const otherStations = useMemo(
     () =>
       orderedStations.filter(
@@ -394,7 +421,7 @@ export function FloorGrid({
 
       {/* Slot index */}
       <div className="flex flex-wrap items-center gap-1.5">
-        {orderedStations.map((station) => {
+        {slotOrderedStations.map((station) => {
           const { status } = resolveStationVisualStatus(
             sessionByStation.get(station.id),
             upcomingBookingByStation.get(station.id),
@@ -515,7 +542,7 @@ export function FloorGrid({
           currencySymbol={settings.currency_symbol}
           nowMs={nowMs}
           onClose={() => setSelectedStation(null)}
-          onChanged={() => setRefreshTick((t) => t + 1)}
+          onChanged={() => refreshFloorRef.current()}
         />
       )}
     </div>

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { isOwner } from '@/lib/permissions';
+import { serverNowMs } from '@/lib/server-clock';
 import { FloorGrid } from '@/components/floor/FloorGrid';
 import type {
   Booking,
@@ -70,6 +71,8 @@ async function LiveFloorContent() {
     redirect('/login');
   }
 
+  const renderedAtMs = serverNowMs();
+
   const safeSettings: CafeSettings = settings ?? {
     id: 1,
     cafe_name: 'Multiverse',
@@ -94,6 +97,7 @@ async function LiveFloorContent() {
       initialCustomers={customers ?? []}
       initialMenuItems={menuItems ?? []}
       profile={profile}
+      initialNowMs={renderedAtMs}
     />
   );
 }

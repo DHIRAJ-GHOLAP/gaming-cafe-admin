@@ -59,9 +59,8 @@ export function BookingsManager({
     () => new Map(stations.map((s) => [s.id, s.name])),
     [stations]
   );
-  const customerNames = useMemo(
-    () => new Map(customers.map((c) => [c.phone, c.name])),
-    [customers]
+  const [customerNames, setCustomerNames] = useState(
+    () => new Map(customers.map((c) => [c.phone, c.name]))
   );
 
   const active = useMemo(
@@ -125,6 +124,10 @@ export function BookingsManager({
       return;
     }
     const endMs = startMs + duration * 60_000;
+    if (startMs < Date.now() - 60_000) {
+      setError('Pick a start time in the future.');
+      return;
+    }
 
     setBusy(true);
     try {
@@ -186,6 +189,9 @@ export function BookingsManager({
         },
       });
 
+      setCustomerNames((prev) =>
+        new Map(prev).set(cleanPhone, name.trim() || prev.get(cleanPhone) || null)
+      );
       setNotice('Booking saved.');
       setTime('');
       setNotes('');

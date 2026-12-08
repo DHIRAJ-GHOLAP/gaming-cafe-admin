@@ -52,7 +52,13 @@ export function AnnouncementComposer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<Set<string>>(new Set());
-  const [saved, setSaved] = useState<Announcement | null>(null);
+  // Captured once so the 30-day window is stable across renders.
+  const [nowMs] = useState(() => Date.now());
+  const [queue, setQueue] = useState<{
+    title: string;
+    message: string;
+    recipients: { phone: string; name: string | null }[];
+  } | null>(null);
 
   const spendByPhone = useMemo(() => {
     const map = new Map<string, number>();
@@ -69,7 +75,7 @@ export function AnnouncementComposer({
   const recipients = useMemo(() => {
     if (audience === 'all') return customers;
     if (audience === 'active_30d') {
-      const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      const cutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
       const recent = new Set(
         sessions
           .filter((s) => new Date(s.started_at).getTime() >= cutoff)
@@ -80,7 +86,7 @@ export function AnnouncementComposer({
     return customers.filter(
       (c) => (spendByPhone.get(c.phone) ?? 0) >= HIGH_SPENDER_THRESHOLD
     );
-  }, [audience, customers, sessions, spendByPhone]);
+  }, [audience, customers, sessions, spendByPhone, nowMs]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -108,7 +114,13 @@ export function AnnouncementComposer({
 
       if (created) {
         setAnnouncements((prev) => [created as Announcement, ...prev]);
-        setSaved(created as Announcement);
+        // Freeze the audience and wording at save time, so editing the form
+        // afterwards cannot send a different message to a different list.
+        setQueue({
+          title: title.trim(),
+          message: message.trim(),
+          recipients: recipients.map((c) => ({ phone: c.phone, name: c.name })),
+        });
       }
       setSentTo(new Set());
     } catch (err) {
@@ -118,8 +130,8 @@ export function AnnouncementComposer({
     }
   }
 
-  function renderMessage(name: string | null): string {
-    const personal = message.replace(/\{name\}/gi, name || 'there');
+  function renderMessage(template: string, name: string | null): string {
+    const personal = template.replace(/\{name\}/gi, name || 'there');
     return `${personal}\n\n— ${cafeName}`;
   }
 
@@ -196,23 +208,23 @@ export function AnnouncementComposer({
         </div>
       </form>
 
-      {saved && (
+      {queue && (
         <div className="rounded-xl border border-[#1e1e22] bg-[#0b0b0d]">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1e1e22] px-4 py-2">
             <span className="text-[10px] uppercase tracking-[0.14em] text-zinc-600">
-              Send queue · {saved.title}
+              Send queue · {queue.title}
             </span>
             <span className="text-[11px] text-zinc-500 tabular-nums">
-              {sentTo.size}/{recipients.length} sent
+              {sentTo.size}/{queue.recipients.length} sent
             </span>
           </div>
-          {recipients.length === 0 ? (
+          {queue.recipients.length === 0 ? (
             <p className="px-4 py-6 text-[12px] text-zinc-600">
               Nobody matches this audience yet.
             </p>
           ) : (
             <div className="max-h-96 overflow-y-auto">
-              {recipients.map((customer) => {
+              {queue.recipients.map((customer) => {
                 const done = sentTo.has(customer.phone);
                 return (
                   <div
@@ -230,7 +242,7 @@ export function AnnouncementComposer({
                     <a
                       href={buildWhatsAppLink(
                         customer.phone,
-                        renderMessage(customer.name)
+                        renderMessage(queue.message, customer.name)
                       )}
                       target="_blank"
                       rel="noreferrer"

@@ -6,8 +6,10 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function formatCurrency(amount: number, symbol = '₹'): string {
-  const safe = Number.isFinite(amount) ? amount : 0;
-  return `${symbol}${Math.round(safe).toLocaleString('en-IN')}`;
+  const safe = Math.round(Number.isFinite(amount) ? amount : 0);
+  // Keep the minus sign in front of the symbol (and never print "-0").
+  const sign = safe < 0 ? '-' : '';
+  return `${sign}${symbol}${Math.abs(safe).toLocaleString('en-IN')}`;
 }
 
 export function formatDurationClock(totalSeconds: number): string {

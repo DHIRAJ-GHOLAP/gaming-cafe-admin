@@ -75,6 +75,11 @@ export function SessionDrawer({
   const [gameIds, setGameIds] = useState<string[]>([]);
   const [pads, setPads] = useState(0);
 
+  // Rows added or removed from this drawer render immediately, so the bill never
+  // lags behind a write while the parent's realtime refresh is in flight.
+  const [addedFood, setAddedFood] = useState<SessionFoodOrder[]>([]);
+  const [removedFoodIds, setRemovedFoodIds] = useState<string[]>([]);
+
   // Checkout form
   const [discountType, setDiscountType] = useState<'flat' | 'percent'>('percent');
   const [discountValue, setDiscountValue] = useState('');
@@ -96,7 +101,17 @@ export function SessionDrawer({
     ? resolveEffectiveHourlyRate(session.hourly_rate_snapshot, activeGameRates)
     : resolveEffectiveHourlyRate(station.hourly_rate, selectedGameRates);
 
-  const foodSubtotal = foodOrders.reduce(
+  const visibleFoodOrders = useMemo(() => {
+    const base = foodOrders.filter((order) => !removedFoodIds.includes(order.id));
+    const extra = addedFood.filter(
+      (order) =>
+        !removedFoodIds.includes(order.id) &&
+        !foodOrders.some((existing) => existing.id === order.id)
+    );
+    return [...base, ...extra];
+  }, [foodOrders, addedFood, removedFoodIds]);
+
+  const foodSubtotal = visibleFoodOrders.reduce(
     (sum, order) => sum + Number(order.line_total || 0),
     0
   );
@@ -142,6 +157,20 @@ export function SessionDrawer({
     }
 
     await run(async () => {
+      // Two counters could otherwise start two live sessions on one station.
+      const { data: liveSessions, error: liveError } = await supabase
+        .from('sessions')
+        .select('id')
+        .eq('station_id', station.id)
+        .in('status', ['active', 'paused'])
+        .limit(1);
+      throwOn(liveError);
+      if (liveSessions && liveSessions.length > 0) {
+        throw new Error(
+          'This station already has a live session. Refresh the floor and try again.'
+        );
+      }
+
       const rate = resolveEffectiveHourlyRate(station.hourly_rate, selectedGameRates);
 
       const { error: customerError } = await supabase.from('customers').upsert(
@@ -241,7 +270,7 @@ export function SessionDrawer({
   async function handleAddFood(item: MenuItem) {
     if (!session) return;
     await run(async () => {
-      const { error: foodError } = await supabase
+      const { data: created, error: foodError } = await supabase
         .from('session_food_orders')
         .insert({
           session_id: session.id,
@@ -249,8 +278,11 @@ export function SessionDrawer({
           item_name_snapshot: item.name,
           qty: 1,
           unit_price_snapshot: item.price,
-        });
+        })
+        .select('*')
+        .single<SessionFoodOrder>();
       throwOn(foodError);
+      if (created) setAddedFood((prev) => [...prev, created]);
     });
   }
 
@@ -261,6 +293,7 @@ export function SessionDrawer({
         .delete()
         .eq('id', orderId);
       throwOn(removeError);
+      setRemovedFoodIds((prev) => [...prev, orderId]);
     });
   }
 
@@ -589,7 +622,10 @@ export function SessionDrawer({
               {(
                 [
                   ['session', 'Session'],
-                  ['food', `Food${foodOrders.length ? ` (${foodOrders.length})` : ''}`],
+                  [
+                    'food',
+                    `Food${visibleFoodOrders.length ? ` (${visibleFoodOrders.length})` : ''}`,
+                  ],
                   ['checkout', 'Checkout'],
                 ] as [View, string][]
               ).map(([key, label]) => (
@@ -672,9 +708,9 @@ export function SessionDrawer({
 
             {view === 'food' && (
               <div className="space-y-4">
-                {foodOrders.length > 0 && (
+                {visibleFoodOrders.length > 0 && (
                   <div className="space-y-2">
-                    {foodOrders.map((order) => (
+                    {visibleFoodOrders.map((order) => (
                       <div
                         key={order.id}
                         className="flex items-center justify-between gap-2 border-b border-[#1e1e22] pb-2 text-[12px]"

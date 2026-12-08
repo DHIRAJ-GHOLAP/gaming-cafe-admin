@@ -37,6 +37,19 @@ async function requireOwner() {
 }
 
 export async function POST(request: Request) {
+  // Reject cross-site form posts even though the session cookie is SameSite.
+  const origin = request.headers.get('origin');
+  if (origin) {
+    try {
+      const host = request.headers.get('host');
+      if (!host || new URL(origin).host !== host) {
+        return NextResponse.json({ error: 'Cross-origin request blocked' }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ error: 'Invalid origin' }, { status: 403 });
+    }
+  }
+
   const auth = await requireOwner();
   if ('error' in auth && auth.error) return auth.error;
 

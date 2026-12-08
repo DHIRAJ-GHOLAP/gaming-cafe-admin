@@ -48,30 +48,48 @@ export async function updateSession(request: NextRequest) {
   const isLoginRoute = pathname.startsWith('/login');
   const isApiRoute = pathname.startsWith('/api/');
 
-  if (!user && !isLoginRoute && !isApiRoute) {
+  // API routes run their own session + role checks.
+  if (isApiRoute) {
+    return supabaseResponse;
+  }
+
+  if (!user) {
+    if (isLoginRoute) {
+      return supabaseResponse;
+    }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = '/login';
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && isLoginRoute) {
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('id, full_name, role, max_discount_percent, can_apply_discount, is_active, created_at')
+    .eq('id', user.id)
+    .single<Profile>();
+
+  // Signed in but with no active staff profile: send them to the sign-in screen
+  // with a reason. Bouncing them to '/' would loop forever on the root route.
+  if (!profile || !profile.is_active) {
+    if (isLoginRoute) {
+      return supabaseResponse;
+    }
+    const deniedUrl = request.nextUrl.clone();
+    deniedUrl.pathname = '/login';
+    deniedUrl.search = '?denied=1';
+    return NextResponse.redirect(deniedUrl);
+  }
+
+  if (isLoginRoute) {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = '/';
     return NextResponse.redirect(homeUrl);
   }
 
-  if (user && !isLoginRoute && !isApiRoute) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('id, full_name, role, max_discount_percent, can_apply_discount, is_active, created_at')
-      .eq('id', user.id)
-      .single<Profile>();
-
-    if (profile && !canAccessRoute(profile, pathname)) {
-      const homeUrl = request.nextUrl.clone();
-      homeUrl.pathname = '/';
-      return NextResponse.redirect(homeUrl);
-    }
+  if (!canAccessRoute(profile, pathname)) {
+    const homeUrl = request.nextUrl.clone();
+    homeUrl.pathname = '/';
+    return NextResponse.redirect(homeUrl);
   }
 
   return supabaseResponse;

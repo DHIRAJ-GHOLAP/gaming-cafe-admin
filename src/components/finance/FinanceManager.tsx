@@ -64,7 +64,11 @@ function toCsv(rows: (string | number)[][]): string {
     .map((row) =>
       row
         .map((cell) => {
-          const text = String(cell ?? '');
+          let text = String(cell ?? '');
+          // Neutralise spreadsheet formulas so exported cells cannot execute.
+          if (typeof cell === 'string' && /^[=+\-@\t\r]/.test(text)) {
+            text = `'${text}`;
+          }
           return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
         })
         .join(',')
