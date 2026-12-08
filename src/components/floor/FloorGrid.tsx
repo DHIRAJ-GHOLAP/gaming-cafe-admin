@@ -4,7 +4,11 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
-import { computeSessionBill, resolveStationVisualStatus } from '@/lib/billing';
+import {
+  computeSessionBill,
+  resolveEffectiveHourlyRate,
+  resolveStationVisualStatus,
+} from '@/lib/billing';
 import { StationCard } from '@/components/floor/StationCard';
 import type {
   Booking,
@@ -298,11 +302,22 @@ export function FloorGrid({
   const selectedVisual = selectedStation
     ? resolveStationVisualStatus(selectedSession, selectedBooking, nowMs)
     : null;
+  const selectedGameRates =
+    selectedSession?.game_ids
+      ?.map((gid) => Number(gamesMap.get(gid)?.hourly_rate || 0))
+      .filter((r) => r > 0) ?? [];
+  const selectedRate = selectedSession
+    ? resolveEffectiveHourlyRate(
+        selectedSession.hourly_rate_snapshot,
+        selectedGameRates
+      )
+    : selectedStation?.hourly_rate ?? 0;
+
   const selectedBill =
     selectedSession && selectedVisual?.timer
       ? computeSessionBill({
           elapsedSeconds: selectedVisual.timer.elapsedSeconds,
-          hourlyRate: selectedSession.hourly_rate_snapshot,
+          hourlyRate: selectedRate,
           extraControllers: selectedSession.extra_controllers,
           extraControllerRate: selectedSession.extra_controller_rate_snapshot,
           foodSubtotal: foodSubtotalBySession.get(selectedSession.id) || 0,
@@ -519,7 +534,7 @@ export function FloorGrid({
                       : 'Right wall'}{' '}
                     &middot;{' '}
                     {formatCurrency(
-                      selectedStation.hourly_rate,
+                      selectedRate,
                       settings.currency_symbol
                     )}
                     /hr

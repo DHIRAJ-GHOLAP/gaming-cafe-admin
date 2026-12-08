@@ -1,7 +1,11 @@
 'use client';
 
 import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
-import { computeSessionBill, resolveStationVisualStatus } from '@/lib/billing';
+import {
+  computeSessionBill,
+  resolveEffectiveHourlyRate,
+  resolveStationVisualStatus,
+} from '@/lib/billing';
 import type {
   Booking,
   Customer,
@@ -62,11 +66,21 @@ export function StationCard({
   );
   const style = STATUS_STYLES[status];
 
+  const titleRates =
+    activeSession?.game_ids
+      ?.map((gid) => Number(gamesMap.get(gid)?.hourly_rate || 0))
+      .filter((r) => r > 0) ?? [];
+
+  // Premium titles (GTA 6, God of War) bill at their own higher rate.
+  const effectiveRate = activeSession
+    ? resolveEffectiveHourlyRate(activeSession.hourly_rate_snapshot, titleRates)
+    : station.hourly_rate;
+
   const liveBill =
     activeSession && timer
       ? computeSessionBill({
           elapsedSeconds: timer.elapsedSeconds,
-          hourlyRate: activeSession.hourly_rate_snapshot,
+          hourlyRate: effectiveRate,
           extraControllers: activeSession.extra_controllers,
           extraControllerRate: activeSession.extra_controller_rate_snapshot,
           foodSubtotal,
@@ -111,7 +125,7 @@ export function StationCard({
         <p className="text-[11px] text-zinc-500 truncate">
           {CATEGORY_LABELS[station.category]} &middot;{' '}
           <span className="tabular-nums">
-            {formatCurrency(station.hourly_rate, currencySymbol)}/hr
+            {formatCurrency(effectiveRate, currencySymbol)}/hr
           </span>
         </p>
       </div>

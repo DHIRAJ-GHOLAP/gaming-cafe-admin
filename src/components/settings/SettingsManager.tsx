@@ -145,6 +145,7 @@ export function SettingsManager({
       {activeTab === 'games' && (
         <GamesTab
           games={games}
+          currencySymbol={settings.currency_symbol}
           onChange={setGames}
           onNotice={showNotice}
         />

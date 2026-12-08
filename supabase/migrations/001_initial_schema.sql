@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS games_catalog (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   title TEXT UNIQUE NOT NULL,
   platform TEXT NOT NULL DEFAULT 'PS5',
+  -- Per-hour rate for this title. When a session has a title priced above the
+  -- station rate (e.g. GTA 6 at 199 on a 99/hr PS5), the higher rate applies.
+  hourly_rate NUMERIC(10,2) NOT NULL DEFAULT 99,
   is_active BOOLEAN NOT NULL DEFAULT true
 );
 
@@ -186,13 +189,19 @@ INSERT INTO cafe_settings (id, cafe_name) VALUES (1, 'Gaming Cafe') ON CONFLICT 
 -- Room layout: right wall holds the 2 PS5s then the 2 simulators at the far
 -- end of the room; the left wall holds 1 PS5 and the RC play area.
 INSERT INTO stations (slot_number, name, category, floor_zone, grid_order, hourly_rate, extra_controller_rate) VALUES
-  (1, 'Simulator 1', 'driving_sim', 'right', 3, 300, 0),
-  (2, 'Simulator 2', 'driving_sim', 'right', 4, 300, 0),
-  (3, 'PS5 · Right 1', 'ps5', 'right', 1, 200, 50),
-  (4, 'PS5 · Right 2', 'ps5', 'right', 2, 200, 50),
-  (5, 'PS5 · Left', 'ps5', 'left', 1, 200, 50),
-  (6, 'RC Play Area', 'rc_zone', 'left', 2, 250, 0)
+  (1, 'Simulator 1', 'driving_sim', 'right', 3, 199, 0),
+  (2, 'Simulator 2', 'driving_sim', 'right', 4, 199, 0),
+  (3, 'PS5 · Right 1', 'ps5', 'right', 1, 99, 50),
+  (4, 'PS5 · Right 2', 'ps5', 'right', 2, 99, 50),
+  (5, 'PS5 · Left', 'ps5', 'left', 1, 99, 50),
+  (6, 'RC Play Area', 'rc_zone', 'left', 2, 99, 0)
 ON CONFLICT (slot_number) DO NOTHING;
+
+-- Premium titles carry their own hourly rate (base 99 matches the PS5 rate).
+INSERT INTO games_catalog (title, platform, hourly_rate) VALUES
+  ('GTA 6', 'PS5', 199),
+  ('God of War', 'PS5', 199)
+ON CONFLICT (title) DO NOTHING;
 
 -- ============================================================================
 -- Helper Functions for RBAC & Bootstrap

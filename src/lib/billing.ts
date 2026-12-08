@@ -118,6 +118,20 @@ export function computeSessionBill(params: {
 }
 
 /**
+ * A session's rate is the station rate unless a tagged title is priced higher
+ * (e.g. GTA 6 / God of War at 199 on a 99/hr PS5).
+ */
+export function resolveEffectiveHourlyRate(
+  stationRate: number,
+  titleRates: number[] = []
+): number {
+  return Math.max(
+    Math.max(0, Number(stationRate) || 0),
+    ...titleRates.map((r) => Math.max(0, Number(r) || 0))
+  );
+}
+
+/**
  * Determines strict floor card status color:
  * - EMPTY -> Emerald Green
  * - OCCUPIED -> Rose Red

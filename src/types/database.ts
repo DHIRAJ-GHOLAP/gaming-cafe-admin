@@ -52,6 +52,7 @@ export interface GameCatalogItem {
   id: string;
   title: string;
   platform: string;
+  hourly_rate: number;
   is_active: boolean;
 }
 

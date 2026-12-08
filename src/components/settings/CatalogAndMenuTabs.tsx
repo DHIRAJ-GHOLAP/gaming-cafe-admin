@@ -11,14 +11,21 @@ import type { GameCatalogItem, MenuItem } from '@/types/database';
 
 interface GamesTabProps {
   games: GameCatalogItem[];
+  currencySymbol: string;
   onChange: (next: GameCatalogItem[]) => void;
   onNotice: (msg: string, isError?: boolean) => void;
 }
 
-export function GamesTab({ games, onChange, onNotice }: GamesTabProps) {
+export function GamesTab({
+  games,
+  currencySymbol,
+  onChange,
+  onNotice,
+}: GamesTabProps) {
   const supabase = createClient();
   const [title, setTitle] = useState('');
   const [platform, setPlatform] = useState('PS5');
+  const [rate, setRate] = useState('99');
   const [creating, setCreating] = useState(false);
 
   async function handleAdd(e: React.FormEvent) {
@@ -29,6 +36,7 @@ export function GamesTab({ games, onChange, onNotice }: GamesTabProps) {
       .insert({
         title: title.trim(),
         platform: platform.trim() || 'PS5',
+        hourly_rate: Number(rate) || 0,
         is_active: true,
       })
       .select()
@@ -42,6 +50,7 @@ export function GamesTab({ games, onChange, onNotice }: GamesTabProps) {
 
     onChange([...games, data]);
     setTitle('');
+    setRate('99');
     onNotice(`Added "${data.title}" to Games Catalog.`);
   }
 
@@ -51,6 +60,7 @@ export function GamesTab({ games, onChange, onNotice }: GamesTabProps) {
       .update({
         title: game.title.trim(),
         platform: game.platform.trim(),
+        hourly_rate: Number(game.hourly_rate) || 0,
         is_active: game.is_active,
       })
       .eq('id', game.id)
@@ -85,12 +95,12 @@ export function GamesTab({ games, onChange, onNotice }: GamesTabProps) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+          <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
             <div className="sm:col-span-2 space-y-1">
               <Label>Game Title</Label>
               <Input
                 required
-                placeholder="e.g. EA FC 26, Gran Turismo 7, GTA V"
+                placeholder="e.g. GTA 6, God of War"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
               />
@@ -102,6 +112,16 @@ export function GamesTab({ games, onChange, onNotice }: GamesTabProps) {
                 placeholder="PS5 / Sim"
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Rate ({currencySymbol}/hr)</Label>
+              <Input
+                type="number"
+                min={0}
+                required
+                value={rate}
+                onChange={(e) => setRate(e.target.value)}
               />
             </div>
             <Button type="submit" disabled={creating}>
@@ -150,6 +170,25 @@ export function GamesTab({ games, onChange, onNotice }: GamesTabProps) {
                   )
                 }
               />
+              <div className="flex items-center gap-1">
+                <span className="text-xs text-zinc-500">{currencySymbol}</span>
+                <Input
+                  className="w-20"
+                  type="number"
+                  min={0}
+                  value={game.hourly_rate}
+                  onChange={(e) =>
+                    onChange(
+                      games.map((g) =>
+                        g.id === game.id
+                          ? { ...g, hourly_rate: Number(e.target.value) }
+                          : g
+                      )
+                    )
+                  }
+                />
+                <span className="text-xs text-zinc-500">/hr</span>
+              </div>
               <button
                 type="button"
                 onClick={() =>
