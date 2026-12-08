@@ -1,0 +1,87 @@
+import { redirect } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+import { isOwner } from '@/lib/permissions';
+import { SettingsManager } from '@/components/settings/SettingsManager';
+import type {
+  CafeSettings,
+  GameCatalogItem,
+  MenuItem,
+  Profile,
+  Station,
+} from '@/types/database';
+
+export default async function SettingsPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect('/login');
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', user.id)
+    .single<Profile>();
+
+  if (!isOwner(profile)) {
+    redirect('/');
+  }
+
+  const [
+    { data: settings },
+    { data: stations },
+    { data: games },
+    { data: menu },
+    { data: profiles },
+  ] = await Promise.all([
+    supabase.from('cafe_settings').select('*').eq('id', 1).single<CafeSettings>(),
+    supabase
+      .from('stations')
+      .select('*')
+      .order('grid_order', { ascending: true })
+      .order('slot_number', { ascending: true })
+      .returns<Station[]>(),
+    supabase
+      .from('games_catalog')
+      .select('*')
+      .order('title', { ascending: true })
+      .returns<GameCatalogItem[]>(),
+    supabase
+      .from('menu_items')
+      .select('*')
+      .order('category', { ascending: true })
+      .order('name', { ascending: true })
+      .returns<MenuItem[]>(),
+    supabase
+      .from('profiles')
+      .select('*')
+      .order('created_at', { ascending: true })
+      .returns<Profile[]>(),
+  ]);
+
+  const safeSettings: CafeSettings = settings ?? {
+    id: 1,
+    cafe_name: 'Gaming Cafe',
+    maps_url: '',
+    default_booking_reminder: 'Please bring your own headphones and arrive 5 mins early.',
+    currency_symbol: '₹',
+    opening_cash_balance: 0,
+    opening_bank_balance: 0,
+    whatsapp_cloud_enabled: false,
+    updated_at: new Date(0).toISOString(),
+  };
+
+  return (
+    <SettingsManager
+      currentUserId={user.id}
+      initialSettings={safeSettings}
+      initialStations={stations ?? []}
+      initialGames={games ?? []}
+      initialMenu={menu ?? []}
+      initialProfiles={profiles ?? []}
+    />
+  );
+}

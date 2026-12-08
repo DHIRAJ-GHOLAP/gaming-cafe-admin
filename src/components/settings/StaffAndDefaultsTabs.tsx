@@ -1,0 +1,478 @@
+'use client';
+
+import { useState } from 'react';
+import { Save, UserPlus } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { Button } from '@/components/ui/button';
+import { Input, Label, Select, Textarea } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import type { CafeSettings, Profile, StaffRole } from '@/types/database';
+
+interface StaffTabProps {
+  profiles: Profile[];
+  currentUserId: string;
+  onChange: (next: Profile[]) => void;
+  onNotice: (msg: string, isError?: boolean) => void;
+}
+
+export function StaffTab({
+  profiles,
+  currentUserId,
+  onChange,
+  onNotice,
+}: StaffTabProps) {
+  const supabase = createClient();
+  const [form, setForm] = useState({
+    full_name: '',
+    email: '',
+    password: '',
+    role: 'sub_admin' as StaffRole,
+    max_discount_percent: '10',
+    can_apply_discount: true,
+  });
+  const [creating, setCreating] = useState(false);
+
+  async function handleCreateStaff(e: React.FormEvent) {
+    e.preventDefault();
+    setCreating(true);
+    try {
+      const res = await fetch('/api/staff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          full_name: form.full_name.trim(),
+          email: form.email.trim(),
+          password: form.password,
+          role: form.role,
+          max_discount_percent: Number(form.max_discount_percent) || 0,
+          can_apply_discount: form.can_apply_discount,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        onNotice(json.error || 'Failed to create staff user.', true);
+        setCreating(false);
+        return;
+      }
+
+      onChange([...profiles, json.profile]);
+      setForm({
+        full_name: '',
+        email: '',
+        password: '',
+        role: 'sub_admin',
+        max_discount_percent: '10',
+        can_apply_discount: true,
+      });
+      onNotice(`Staff account created for ${json.profile.full_name}.`);
+    } catch {
+      onNotice('Network error while creating staff account.', true);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleSaveProfile(profile: Profile) {
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({
+        full_name: profile.full_name.trim(),
+        role: profile.role,
+        max_discount_percent: Number(profile.max_discount_percent) || 0,
+        can_apply_discount: profile.can_apply_discount,
+        is_active: profile.is_active,
+      })
+      .eq('id', profile.id)
+      .select()
+      .single<Profile>();
+
+    if (error || !data) {
+      onNotice(error?.message || 'Failed to update staff profile.', true);
+      return;
+    }
+
+    onChange(profiles.map((p) => (p.id === data.id ? data : p)));
+    onNotice(`Updated permissions for ${data.full_name}.`);
+  }
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-sm uppercase tracking-wider text-zinc-300">
+            <UserPlus className="h-4 w-4 text-emerald-400" />
+            Create Staff Login (Requires SUPABASE_SERVICE_ROLE_KEY)
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form
+            onSubmit={handleCreateStaff}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
+          >
+            <div className="space-y-1">
+              <Label>Full Name</Label>
+              <Input
+                required
+                placeholder="Counter Staff"
+                value={form.full_name}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, full_name: e.target.value }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Email</Label>
+              <Input
+                type="email"
+                required
+                placeholder="staff@cafe.in"
+                value={form.email}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, email: e.target.value }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Password</Label>
+              <Input
+                type="password"
+                minLength={6}
+                required
+                placeholder="Min 6 chars"
+                value={form.password}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, password: e.target.value }))
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Role</Label>
+              <Select
+                value={form.role}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, role: e.target.value as StaffRole }))
+                }
+              >
+                <option value="sub_admin">Sub-Admin</option>
+                <option value="owner">Owner</option>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Max Discount %</Label>
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                value={form.max_discount_percent}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    max_discount_percent: e.target.value,
+                  }))
+                }
+              />
+            </div>
+            <Button type="submit" disabled={creating}>
+              {creating ? 'Creating...' : 'Create Staff'}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm uppercase tracking-wider text-zinc-300">
+            Staff &amp; Discount Caps ({profiles.length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {profiles.map((p) => {
+            const isSelf = p.id === currentUserId;
+            return (
+              <div
+                key={p.id}
+                className="rounded-lg border border-zinc-800 bg-[#09090B] p-3 grid grid-cols-1 md:grid-cols-12 gap-3 items-center"
+              >
+                <div className="md:col-span-3 space-y-1">
+                  <Label>Name {isSelf ? '(You)' : ''}</Label>
+                  <Input
+                    value={p.full_name}
+                    onChange={(e) =>
+                      onChange(
+                        profiles.map((item) =>
+                          item.id === p.id
+                            ? { ...item, full_name: e.target.value }
+                            : item
+                        )
+                      )
+                    }
+                  />
+                </div>
+                <div className="md:col-span-2 space-y-1">
+                  <Label>Role</Label>
+                  <Select
+                    disabled={isSelf}
+                    value={p.role}
+                    onChange={(e) =>
+                      onChange(
+                        profiles.map((item) =>
+                          item.id === p.id
+                            ? { ...item, role: e.target.value as StaffRole }
+                            : item
+                        )
+                      )
+                    }
+                  >
+                    <option value="owner">Owner</option>
+                    <option value="sub_admin">Sub-Admin</option>
+                  </Select>
+                </div>
+                <div className="md:col-span-2 space-y-1">
+                  <Label>Max Discount %</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={p.max_discount_percent}
+                    onChange={(e) =>
+                      onChange(
+                        profiles.map((item) =>
+                          item.id === p.id
+                            ? {
+                                ...item,
+                                max_discount_percent: Number(e.target.value),
+                              }
+                            : item
+                        )
+                      )
+                    }
+                  />
+                </div>
+                <div className="md:col-span-2 flex items-center gap-2 pt-4">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange(
+                        profiles.map((item) =>
+                          item.id === p.id
+                            ? {
+                                ...item,
+                                can_apply_discount: !item.can_apply_discount,
+                              }
+                            : item
+                        )
+                      )
+                    }
+                    className="cursor-pointer"
+                  >
+                    <Badge variant={p.can_apply_discount ? 'sky' : 'default'}>
+                      {p.can_apply_discount ? 'Discounts On' : 'Discounts Off'}
+                    </Badge>
+                  </button>
+                </div>
+                <div className="md:col-span-3 flex items-center justify-end gap-2 pt-4">
+                  <button
+                    type="button"
+                    disabled={isSelf}
+                    onClick={() =>
+                      onChange(
+                        profiles.map((item) =>
+                          item.id === p.id
+                            ? { ...item, is_active: !item.is_active }
+                            : item
+                        )
+                      )
+                    }
+                    className="cursor-pointer disabled:opacity-50"
+                  >
+                    <Badge variant={p.is_active ? 'emerald' : 'rose'}>
+                      {p.is_active ? 'Active' : 'Suspended'}
+                    </Badge>
+                  </button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleSaveProfile(p)}
+                  >
+                    <Save className="h-3.5 w-3.5 text-emerald-400" />
+                    Save
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+interface CafeDefaultsTabProps {
+  settings: CafeSettings;
+  onChange: (next: CafeSettings) => void;
+  onNotice: (msg: string, isError?: boolean) => void;
+}
+
+export function CafeDefaultsTab({
+  settings,
+  onChange,
+  onNotice,
+}: CafeDefaultsTabProps) {
+  const supabase = createClient();
+  const [saving, setSaving] = useState(false);
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    const { data, error } = await supabase
+      .from('cafe_settings')
+      .upsert({
+        id: 1,
+        cafe_name: settings.cafe_name.trim() || 'Gaming Cafe',
+        maps_url: settings.maps_url?.trim() || '',
+        default_booking_reminder: settings.default_booking_reminder.trim(),
+        currency_symbol: settings.currency_symbol.trim() || '₹',
+        opening_cash_balance: Number(settings.opening_cash_balance) || 0,
+        opening_bank_balance: Number(settings.opening_bank_balance) || 0,
+        whatsapp_cloud_enabled: settings.whatsapp_cloud_enabled,
+        updated_at: new Date().toISOString(),
+      })
+      .select()
+      .single<CafeSettings>();
+
+    setSaving(false);
+    if (error || !data) {
+      onNotice(error?.message || 'Could not save cafe defaults.', true);
+      return;
+    }
+
+    onChange(data);
+    onNotice('Cafe & WhatsApp defaults saved.');
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-sm uppercase tracking-wider text-zinc-300">
+          Cafe Identity, Opening Balances &amp; WhatsApp Defaults
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSave} className="space-y-4 max-w-2xl">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="sm:col-span-2 space-y-1">
+              <Label>Cafe Name</Label>
+              <Input
+                required
+                value={settings.cafe_name}
+                onChange={(e) =>
+                  onChange({ ...settings, cafe_name: e.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Currency Symbol</Label>
+              <Input
+                required
+                value={settings.currency_symbol}
+                onChange={(e) =>
+                  onChange({ ...settings, currency_symbol: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <Label>Google Maps Location Link</Label>
+            <Input
+              type="url"
+              placeholder="https://maps.google.com/?q=..."
+              value={settings.maps_url || ''}
+              onChange={(e) =>
+                onChange({ ...settings, maps_url: e.target.value })
+              }
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label>Default WhatsApp Booking Reminder</Label>
+            <Textarea
+              value={settings.default_booking_reminder}
+              onChange={(e) =>
+                onChange({
+                  ...settings,
+                  default_booking_reminder: e.target.value,
+                })
+              }
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <Label>Opening Cash Drawer Balance</Label>
+              <Input
+                type="number"
+                className="tabular-nums"
+                value={settings.opening_cash_balance}
+                onChange={(e) =>
+                  onChange({
+                    ...settings,
+                    opening_cash_balance: Number(e.target.value),
+                  })
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Opening Bank / UPI Balance</Label>
+              <Input
+                type="number"
+                className="tabular-nums"
+                value={settings.opening_bank_balance}
+                onChange={(e) =>
+                  onChange({
+                    ...settings,
+                    opening_bank_balance: Number(e.target.value),
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-[#09090B] p-3">
+            <div>
+              <p className="text-sm font-medium text-zinc-200">
+                Meta WhatsApp Business Cloud API Mode
+              </p>
+              <p className="text-xs text-zinc-500">
+                When off (or API keys missing), confirmations open one-click wa.me links.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onChange({
+                  ...settings,
+                  whatsapp_cloud_enabled: !settings.whatsapp_cloud_enabled,
+                })
+              }
+              className="cursor-pointer"
+            >
+              <Badge
+                variant={settings.whatsapp_cloud_enabled ? 'emerald' : 'default'}
+              >
+                {settings.whatsapp_cloud_enabled ? 'Cloud Enabled' : 'wa.me Fallback'}
+              </Badge>
+            </button>
+          </div>
+
+          <Button type="submit" disabled={saving}>
+            <Save className="h-4 w-4" />
+            {saving ? 'Saving...' : 'Save Cafe Settings'}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}

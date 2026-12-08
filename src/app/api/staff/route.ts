@@ -1,0 +1,94 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import type { Profile } from '@/types/database';
+
+const createStaffSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6, 'Password must be at least 6 characters'),
+  full_name: z.string().min(2),
+  role: z.enum(['owner', 'sub_admin']).default('sub_admin'),
+  max_discount_percent: z.number().min(0).max(100).default(10),
+  can_apply_discount: z.boolean().default(true),
+});
+
+async function requireOwner() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', user.id)
+    .single<Profile>();
+
+  if (!profile || !profile.is_active || profile.role !== 'owner') {
+    return { error: NextResponse.json({ error: 'Forbidden: Owner only' }, { status: 403 }) };
+  }
+
+  return { user, profile };
+}
+
+export async function POST(request: Request) {
+  const auth = await requireOwner();
+  if ('error' in auth && auth.error) return auth.error;
+
+  try {
+    const body = await request.json();
+    const parsed = createStaffSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid staff input' },
+        { status: 400 }
+      );
+    }
+
+    const admin = createAdminClient();
+    const { data: created, error: createErr } = await admin.auth.admin.createUser({
+      email: parsed.data.email,
+      password: parsed.data.password,
+      email_confirm: true,
+      user_metadata: { full_name: parsed.data.full_name },
+    });
+
+    if (createErr || !created.user) {
+      return NextResponse.json(
+        { error: createErr?.message || 'Failed to create auth user' },
+        { status: 400 }
+      );
+    }
+
+    const { data: updatedProfile, error: profileErr } = await admin
+      .from('profiles')
+      .upsert(
+        {
+          id: created.user.id,
+          full_name: parsed.data.full_name,
+          role: parsed.data.role,
+          max_discount_percent: parsed.data.max_discount_percent,
+          can_apply_discount: parsed.data.can_apply_discount,
+          is_active: true,
+        },
+        { onConflict: 'id' }
+      )
+      .select()
+      .single<Profile>();
+
+    if (profileErr) {
+      return NextResponse.json({ error: profileErr.message }, { status: 400 });
+    }
+
+    return NextResponse.json({ profile: updatedProfile }, { status: 201 });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Unable to create staff account';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

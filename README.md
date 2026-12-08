@@ -1,36 +1,35 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Gaming Cafe Command & Admin Management System
 
-## Getting Started
+A config-driven, real-time Gaming Cafe Operations & Admin web application built with **Next.js (App Router, TypeScript)**, **Tailwind CSS**, and **Supabase (PostgreSQL, Auth, Realtime, RLS)**.
 
-First, run the development server:
+## Phase 1 Implemented
+- **Database Schema & RLS (`supabase/migrations/001_initial_schema.sql`):**
+  - All 13 tables (`profiles`, `cafe_settings`, `stations`, `games_catalog`, `menu_items`, `customers`, `sessions`, `session_food_orders`, `bookings`, `expenses`, `balance_sheet_items`, `announcements`, `audit_logs`).
+  - Seeded defaults for `cafe_settings` and 5 initial stations (`#1`–`#5`).
+  - `is_owner()` & `is_active_staff()` SQL helpers, `enforce_session_rbac()` trigger, strict RLS policies across all tables, and Supabase Realtime enabled.
+- **Auth & RBAC:**
+  - `/login` staff authentication.
+  - `src/proxy.ts` + `src/lib/supabase/middleware.ts` route protection & Owner-only route gating.
+  - Role-aware sidebar (`DashboardShell.tsx`) hiding Owner-only routes from `sub_admin`.
+- **Owner Settings (`/settings`):**
+  - CRUD + reordering for Floor Stations (`#1`–`#N`, zone, category, rates).
+  - CRUD for Games Catalog and Food & Snacks Menu.
+  - Staff Account creation (`/api/staff`) and discount cap controls.
+  - Cafe Identity, Maps URL, Opening Balances, and WhatsApp Defaults.
+- **Live Floor Command Dashboard (`/`):**
+  - Zone-grouped visual floor layout (`Left`, `Center`, `Right`, `Front`) + flat grid toggle.
+  - Top Quick-Jump Slot bar + keyboard shortcuts (`1`–`9`, `Esc`).
+  - Color-coded status cards (`EMPTY` Emerald, `OCCUPIED` Rose, `ENDING_SOON` Amber pulsing, `PRE_BOOKED` Sky Blue, `PAUSED` Amber).
+  - Server-timestamp timer math (`computeSessionTimer`) + Supabase Realtime live sync.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Setup Instructions
+1. Copy `.env.example` to `.env.local` and fill in your Supabase URL, Anon Key, and Service Role Key:
+   ```bash
+   cp .env.example .env.local
+   ```
+2. Run `supabase/migrations/001_initial_schema.sql` in your Supabase SQL Editor.
+3. Create your first Owner user in Supabase Authentication (the `on_auth_user_created` trigger automatically promotes the very first user to `owner`).
+4. Start the dev server:
+   ```bash
+   npm run dev
+   ```
