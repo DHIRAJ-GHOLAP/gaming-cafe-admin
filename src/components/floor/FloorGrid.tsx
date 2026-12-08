@@ -3,19 +3,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
-import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
-import {
-  computeSessionBill,
-  resolveEffectiveHourlyRate,
-  resolveStationVisualStatus,
-} from '@/lib/billing';
+import { cn } from '@/lib/utils';
+import { resolveStationVisualStatus } from '@/lib/billing';
 import { StationCard } from '@/components/floor/StationCard';
+import { SessionDrawer } from '@/components/floor/SessionDrawer';
 import type {
   Booking,
   CafeSettings,
   Customer,
   FloorZone,
   GameCatalogItem,
+  MenuItem,
+  Profile,
   Session,
   SessionFoodOrder,
   Station,
@@ -31,6 +30,8 @@ interface FloorGridProps {
   initialBookings: Booking[];
   initialGames: GameCatalogItem[];
   initialCustomers: Customer[];
+  initialMenuItems: MenuItem[];
+  profile: Profile;
 }
 
 // Right wall runs near → far: the two PS5s sit by the entrance and the two
@@ -59,6 +60,8 @@ export function FloorGrid({
   initialBookings,
   initialGames,
   initialCustomers,
+  initialMenuItems,
+  profile,
 }: FloorGridProps) {
   const [settings, setSettings] = useState<CafeSettings>(initialSettings);
   const [stations, setStations] = useState<Station[]>(initialStations);
@@ -68,6 +71,8 @@ export function FloorGrid({
   const [bookings, setBookings] = useState<Booking[]>(initialBookings);
   const [games, setGames] = useState<GameCatalogItem[]>(initialGames);
   const [customers, setCustomers] = useState<Customer[]>(initialCustomers);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(initialMenuItems);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const [groupByZone, setGroupByZone] = useState(true);
   const [selectedStation, setSelectedStation] = useState<Station | null>(null);
@@ -91,6 +96,7 @@ export function FloorGrid({
         { data: nextBookings },
         { data: nextGames },
         { data: nextCustomers },
+        { data: nextMenu },
         { data: nextSettings },
       ] = await Promise.all([
         supabase
@@ -116,6 +122,7 @@ export function FloorGrid({
           .returns<Booking[]>(),
         supabase.from('games_catalog').select('*').returns<GameCatalogItem[]>(),
         supabase.from('customers').select('*').returns<Customer[]>(),
+        supabase.from('menu_items').select('*').returns<MenuItem[]>(),
         supabase.from('cafe_settings').select('*').eq('id', 1).single<CafeSettings>(),
       ]);
 
@@ -125,6 +132,7 @@ export function FloorGrid({
       if (nextBookings) setBookings(nextBookings);
       if (nextGames) setGames(nextGames);
       if (nextCustomers) setCustomers(nextCustomers);
+      if (nextMenu) setMenuItems(nextMenu);
       if (nextSettings) setSettings(nextSettings);
     }
 
@@ -160,12 +168,17 @@ export function FloorGrid({
         { event: '*', schema: 'public', table: 'cafe_settings' },
         () => refreshFloorData()
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'menu_items' },
+        () => refreshFloorData()
+      )
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [refreshTick]);
 
   const orderedStations = useMemo(
     () =>
@@ -296,36 +309,6 @@ export function FloorGrid({
   const selectedSession = selectedStation
     ? sessionByStation.get(selectedStation.id)
     : undefined;
-  const selectedBooking = selectedStation
-    ? upcomingBookingByStation.get(selectedStation.id)
-    : undefined;
-  const selectedVisual = selectedStation
-    ? resolveStationVisualStatus(selectedSession, selectedBooking, nowMs)
-    : null;
-  const selectedGameRates =
-    selectedSession?.game_ids
-      ?.map((gid) => Number(gamesMap.get(gid)?.hourly_rate || 0))
-      .filter((r) => r > 0) ?? [];
-  const selectedRate = selectedSession
-    ? resolveEffectiveHourlyRate(
-        selectedSession.hourly_rate_snapshot,
-        selectedGameRates
-      )
-    : selectedStation?.hourly_rate ?? 0;
-
-  const selectedBill =
-    selectedSession && selectedVisual?.timer
-      ? computeSessionBill({
-          elapsedSeconds: selectedVisual.timer.elapsedSeconds,
-          hourlyRate: selectedRate,
-          extraControllers: selectedSession.extra_controllers,
-          extraControllerRate: selectedSession.extra_controller_rate_snapshot,
-          foodSubtotal: foodSubtotalBySession.get(selectedSession.id) || 0,
-          discountType: selectedSession.discount_type,
-          discountValue: selectedSession.discount_value,
-        })
-      : null;
-
   const renderStation = (station: Station) => {
     const activeSession = sessionByStation.get(station.id);
     return (
@@ -511,93 +494,29 @@ export function FloorGrid({
         </div>
       )}
 
-      {/* Station preview drawer */}
       {selectedStation && (
-        <div className="fixed inset-0 z-50 flex justify-end">
-          <div
-            className="fixed inset-0 bg-black/70"
-            onClick={() => setSelectedStation(null)}
-          />
-          <div className="relative z-10 w-full max-w-md bg-[#0b0b0d] border-l border-[#1e1e22] h-full flex flex-col justify-between p-6 overflow-y-auto">
-            <div className="space-y-6">
-              <div className="flex items-start justify-between gap-3 border-b border-[#1e1e22] pb-4">
-                <div>
-                  <p className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                    #{String(selectedStation.slot_number).padStart(2, '0')}
-                  </p>
-                  <h2 className="text-base font-medium text-zinc-100">
-                    {selectedStation.name}
-                  </h2>
-                  <p className="text-[11px] text-zinc-500 mt-1">
-                    {selectedStation.floor_zone === 'left'
-                      ? 'Left wall'
-                      : 'Right wall'}{' '}
-                    &middot;{' '}
-                    {formatCurrency(
-                      selectedRate,
-                      settings.currency_symbol
-                    )}
-                    /hr
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedStation(null)}
-                  className="text-xs text-zinc-500 hover:text-zinc-200 cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
-
-              {selectedSession && selectedVisual?.timer && selectedBill ? (
-                <div className="space-y-2 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="text-zinc-500">Elapsed</span>
-                    <span className="font-mono tabular-nums text-zinc-100">
-                      {formatDurationClock(selectedVisual.timer.elapsedSeconds)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-zinc-500">Phone</span>
-                    <span className="font-mono text-zinc-300">
-                      {selectedSession.customer_phone}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between border-t border-[#1e1e22] pt-2">
-                    <span className="text-zinc-500">Bill</span>
-                    <span className="font-mono tabular-nums text-zinc-100">
-                      {formatCurrency(
-                        selectedBill.netPayable,
-                        settings.currency_symbol
-                      )}
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-1 text-sm">
-                  <p className="text-zinc-300">Open</p>
-                  <p className="text-[11px] text-zinc-500">
-                    {formatCurrency(
-                      selectedStation.hourly_rate,
-                      settings.currency_symbol
-                    )}
-                    /hr
-                    {selectedStation.extra_controller_rate > 0 &&
-                      ` · extra pad ${formatCurrency(
-                        selectedStation.extra_controller_rate,
-                        settings.currency_symbol
-                      )}/hr`}
-                  </p>
-                </div>
-              )}
-
-              <p className="text-[11px] leading-relaxed text-zinc-600">
-                Session start, pause, extend and checkout land in Phase 2
-                (SessionDrawer).
-              </p>
-            </div>
-          </div>
-        </div>
+        <SessionDrawer
+          station={selectedStation}
+          session={selectedSession}
+          customer={
+            selectedSession
+              ? customersMap.get(selectedSession.customer_phone)
+              : undefined
+          }
+          foodOrders={
+            selectedSession
+              ? foodOrders.filter((o) => o.session_id === selectedSession.id)
+              : []
+          }
+          menuItems={menuItems}
+          games={games}
+          gamesMap={gamesMap}
+          profile={profile}
+          currencySymbol={settings.currency_symbol}
+          nowMs={nowMs}
+          onClose={() => setSelectedStation(null)}
+          onChanged={() => setRefreshTick((t) => t + 1)}
+        />
       )}
     </div>
   );

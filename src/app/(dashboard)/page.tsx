@@ -9,6 +9,7 @@ import type {
   CafeSettings,
   Customer,
   GameCatalogItem,
+  MenuItem,
   Profile,
   Session,
   SessionFoodOrder,
@@ -35,6 +36,7 @@ async function LiveFloorContent() {
     { data: bookings },
     { data: games },
     { data: customers },
+    { data: menuItems },
   ] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).single<Profile>(),
     supabase.from('cafe_settings').select('*').eq('id', 1).single<CafeSettings>(),
@@ -61,7 +63,12 @@ async function LiveFloorContent() {
       .returns<Booking[]>(),
     supabase.from('games_catalog').select('*').returns<GameCatalogItem[]>(),
     supabase.from('customers').select('*').returns<Customer[]>(),
+    supabase.from('menu_items').select('*').returns<MenuItem[]>(),
   ]);
+
+  if (!profile) {
+    redirect('/login');
+  }
 
   const safeSettings: CafeSettings = settings ?? {
     id: 1,
@@ -85,6 +92,8 @@ async function LiveFloorContent() {
       initialBookings={bookings ?? []}
       initialGames={games ?? []}
       initialCustomers={customers ?? []}
+      initialMenuItems={menuItems ?? []}
+      profile={profile}
     />
   );
 }

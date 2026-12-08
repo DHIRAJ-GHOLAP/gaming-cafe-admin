@@ -1,0 +1,848 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { createClient } from '@/lib/supabase/client';
+import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
+import {
+  computeSessionBill,
+  computeSessionTimer,
+  resolveEffectiveHourlyRate,
+} from '@/lib/billing';
+import { validateDiscountForStaff } from '@/lib/permissions';
+import { Button } from '@/components/ui/button';
+import { Input, Label, Select } from '@/components/ui/input';
+import type {
+  Customer,
+  GameCatalogItem,
+  MenuItem,
+  PaymentSplit,
+  Profile,
+  Session,
+  SessionFoodOrder,
+  Station,
+} from '@/types/database';
+
+const DURATIONS = [
+  { label: '30m', minutes: 30 },
+  { label: '1h', minutes: 60 },
+  { label: '90m', minutes: 90 },
+  { label: '2h', minutes: 120 },
+  { label: 'Open', minutes: 0 },
+];
+
+const EXTENSIONS = [15, 30, 60];
+
+type View = 'session' | 'food' | 'checkout';
+
+interface SessionDrawerProps {
+  station: Station;
+  session?: Session;
+  customer?: Customer;
+  foodOrders: SessionFoodOrder[];
+  menuItems: MenuItem[];
+  games: GameCatalogItem[];
+  gamesMap: Map<string, GameCatalogItem>;
+  profile: Profile;
+  currencySymbol: string;
+  nowMs: number;
+  onClose: () => void;
+  onChanged: () => void;
+}
+
+export function SessionDrawer({
+  station,
+  session,
+  customer,
+  foodOrders,
+  menuItems,
+  games,
+  gamesMap,
+  profile,
+  currencySymbol,
+  nowMs,
+  onClose,
+  onChanged,
+}: SessionDrawerProps) {
+  const supabase = useMemo(() => createClient(), []);
+  const [view, setView] = useState<View>('session');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Start-session form
+  const [phone, setPhone] = useState(customer?.phone ?? '');
+  const [name, setName] = useState(customer?.name ?? '');
+  const [minutes, setMinutes] = useState(60);
+  const [gameIds, setGameIds] = useState<string[]>([]);
+  const [pads, setPads] = useState(0);
+
+  // Checkout form
+  const [discountType, setDiscountType] = useState<'flat' | 'percent'>('percent');
+  const [discountValue, setDiscountValue] = useState('');
+  const [discountReason, setDiscountReason] = useState('');
+  const [paymentMode, setPaymentMode] = useState<PaymentSplit['mode']>('cash');
+  const [amountPaidInput, setAmountPaidInput] = useState('');
+
+  const timer = session ? computeSessionTimer(session, nowMs) : null;
+
+  const activeGameRates = (session?.game_ids ?? [])
+    .map((gid) => Number(gamesMap.get(gid)?.hourly_rate || 0))
+    .filter((r) => r > 0);
+
+  const selectedGameRates = gameIds
+    .map((gid) => Number(gamesMap.get(gid)?.hourly_rate || 0))
+    .filter((r) => r > 0);
+
+  const liveRate = session
+    ? resolveEffectiveHourlyRate(session.hourly_rate_snapshot, activeGameRates)
+    : resolveEffectiveHourlyRate(station.hourly_rate, selectedGameRates);
+
+  const foodSubtotal = foodOrders.reduce(
+    (sum, order) => sum + Number(order.line_total || 0),
+    0
+  );
+
+  const discountValueNum = Math.max(0, Number(discountValue) || 0);
+
+  const previewBill =
+    session && timer
+      ? computeSessionBill({
+          elapsedSeconds: timer.elapsedSeconds,
+          hourlyRate: liveRate,
+          extraControllers: session.extra_controllers,
+          extraControllerRate: session.extra_controller_rate_snapshot,
+          foodSubtotal,
+          discountType,
+          discountValue: discountValueNum,
+        })
+      : null;
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function throwOn(errorObj: { message: string } | null) {
+    if (errorObj) throw new Error(errorObj.message);
+  }
+
+  async function handleStart(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (cleanPhone.length < 10) {
+      setError('Enter a 10-digit phone number.');
+      return;
+    }
+
+    await run(async () => {
+      const rate = resolveEffectiveHourlyRate(station.hourly_rate, selectedGameRates);
+
+      const { error: customerError } = await supabase.from('customers').upsert(
+        { phone: cleanPhone, ...(name.trim() ? { name: name.trim() } : {}) },
+        { onConflict: 'phone' }
+      );
+      throwOn(customerError);
+
+      const { data: inserted, error: insertError } = await supabase
+        .from('sessions')
+        .insert({
+          station_id: station.id,
+          customer_phone: cleanPhone,
+          hourly_rate_snapshot: rate,
+          extra_controllers: pads,
+          extra_controller_rate_snapshot:
+            pads > 0 ? Number(station.extra_controller_rate) || 0 : 0,
+          game_ids: gameIds,
+          status: 'active',
+          created_by: profile.id,
+        })
+        .select('id, started_at')
+        .single();
+      throwOn(insertError);
+      if (!inserted) throw new Error('Session could not be created.');
+
+      if (minutes > 0) {
+        // Derive the end time from the server's started_at, never the local clock.
+        const expectedEnd = new Date(
+          new Date(inserted.started_at).getTime() + minutes * 60_000
+        ).toISOString();
+        const { error: endError } = await supabase
+          .from('sessions')
+          .update({ expected_end_at: expectedEnd })
+          .eq('id', inserted.id);
+        throwOn(endError);
+      }
+
+      onClose();
+    });
+  }
+
+  async function handlePause() {
+    if (!session) return;
+    await run(async () => {
+      const { error: pauseError } = await supabase
+        .from('sessions')
+        .update({ status: 'paused', paused_at: new Date().toISOString() })
+        .eq('id', session.id);
+      throwOn(pauseError);
+    });
+  }
+
+  async function handleResume() {
+    if (!session || !session.paused_at) return;
+    await run(async () => {
+      const pausedSeconds = Math.max(
+        0,
+        Math.round((Date.now() - new Date(session.paused_at as string).getTime()) / 1000)
+      );
+      const expectedEnd = session.expected_end_at
+        ? new Date(
+            new Date(session.expected_end_at).getTime() + pausedSeconds * 1000
+          ).toISOString()
+        : null;
+
+      const { error: resumeError } = await supabase
+        .from('sessions')
+        .update({
+          status: 'active',
+          paused_at: null,
+          total_paused_seconds:
+            Number(session.total_paused_seconds) + pausedSeconds,
+          expected_end_at: expectedEnd,
+        })
+        .eq('id', session.id);
+      throwOn(resumeError);
+    });
+  }
+
+  async function handleExtend(addMinutes: number) {
+    if (!session) return;
+    await run(async () => {
+      const base = session.expected_end_at
+        ? new Date(session.expected_end_at).getTime()
+        : Date.now();
+      const { error: extendError } = await supabase
+        .from('sessions')
+        .update({
+          expected_end_at: new Date(base + addMinutes * 60_000).toISOString(),
+        })
+        .eq('id', session.id);
+      throwOn(extendError);
+    });
+  }
+
+  async function handleAddFood(item: MenuItem) {
+    if (!session) return;
+    await run(async () => {
+      const { error: foodError } = await supabase
+        .from('session_food_orders')
+        .insert({
+          session_id: session.id,
+          menu_item_id: item.id,
+          item_name_snapshot: item.name,
+          qty: 1,
+          unit_price_snapshot: item.price,
+        });
+      throwOn(foodError);
+    });
+  }
+
+  async function handleRemoveFood(orderId: string) {
+    await run(async () => {
+      const { error: removeError } = await supabase
+        .from('session_food_orders')
+        .delete()
+        .eq('id', orderId);
+      throwOn(removeError);
+    });
+  }
+
+  async function handleCheckout() {
+    if (!session || !timer) return;
+
+    const netPayable = previewBill?.netPayable ?? 0;
+    const discountCheck = validateDiscountForStaff({
+      profile,
+      discountType,
+      discountValue: discountValueNum,
+      grossTotal: previewBill?.grossTotal ?? 0,
+    });
+    if (!discountCheck.allowed) {
+      setError(discountCheck.error ?? 'Discount not allowed.');
+      return;
+    }
+
+    const paidNow =
+      paymentMode === 'due'
+        ? 0
+        : amountPaidInput.trim() === ''
+          ? netPayable
+          : Math.max(0, Number(amountPaidInput) || 0);
+
+    if (paidNow > netPayable) {
+      setError('Paid amount cannot exceed the payable total.');
+      return;
+    }
+
+    await run(async () => {
+      const endIso = new Date().toISOString();
+      const closingTimer = computeSessionTimer(
+        { ...session, actual_end_at: endIso },
+        new Date(endIso).getTime()
+      );
+      const closing = computeSessionBill({
+        elapsedSeconds: closingTimer.elapsedSeconds,
+        hourlyRate: liveRate,
+        extraControllers: session.extra_controllers,
+        extraControllerRate: session.extra_controller_rate_snapshot,
+        foodSubtotal,
+        discountType,
+        discountValue: discountValueNum,
+      });
+
+      const splits: PaymentSplit[] =
+        paidNow > 0 ? [{ mode: paymentMode, amount: paidNow }] : [];
+
+      const { error: closeError } = await supabase
+        .from('sessions')
+        .update({
+          status: 'completed',
+          actual_end_at: endIso,
+          paused_at: null,
+          discount_type: discountValueNum > 0 ? discountType : null,
+          discount_value: discountValueNum,
+          discount_reason: discountReason.trim() || null,
+          gaming_subtotal: closing.gamingSubtotal,
+          food_subtotal: closing.foodSubtotal,
+          final_total: closing.netPayable,
+          amount_paid: paidNow,
+          payment_splits: splits,
+          closed_by: profile.id,
+        })
+        .eq('id', session.id);
+      throwOn(closeError);
+
+      const { error: auditError } = await supabase.from('audit_logs').insert({
+        actor_id: profile.id,
+        action:
+          discountValueNum > 0
+            ? 'session.checkout_with_discount'
+            : 'session.checkout',
+        entity_table: 'sessions',
+        entity_id: session.id,
+        old_value: {
+          status: session.status,
+          final_total: session.final_total,
+          discount_value: session.discount_value,
+        },
+        new_value: {
+          status: 'completed',
+          gaming_subtotal: closing.gamingSubtotal,
+          food_subtotal: closing.foodSubtotal,
+          discount_type: discountValueNum > 0 ? discountType : null,
+          discount_value: discountValueNum,
+          discount_reason: discountReason.trim() || null,
+          final_total: closing.netPayable,
+          amount_paid: paidNow,
+          payment_mode: paymentMode,
+        },
+      });
+      throwOn(auditError);
+
+      onClose();
+    });
+  }
+
+  const activeGames = (session?.game_ids ?? [])
+    .map((gid) => gamesMap.get(gid))
+    .filter((g): g is GameCatalogItem => Boolean(g));
+
+  const canBillControllers = Number(station.extra_controller_rate) > 0;
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="fixed inset-0 bg-black/70" onClick={onClose} />
+      <div className="relative z-10 w-full max-w-md bg-[#0b0b0d] border-l border-[#1e1e22] h-full flex flex-col p-6 overflow-y-auto">
+        <div className="flex items-start justify-between gap-3 border-b border-[#1e1e22] pb-4">
+          <div className="min-w-0">
+            <p className="font-mono text-[11px] text-zinc-500 tabular-nums">
+              #{String(station.slot_number).padStart(2, '0')}
+            </p>
+            <h2 className="text-base font-medium text-zinc-100 truncate">
+              {station.name}
+            </h2>
+            <p className="text-[11px] text-zinc-500 mt-1 tabular-nums">
+              {station.floor_zone === 'left' ? 'Left wall' : 'Right wall'}{' '}
+              &middot; {formatCurrency(liveRate, currencySymbol)}/hr
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xs text-zinc-500 hover:text-zinc-200 cursor-pointer shrink-0"
+          >
+            Close
+          </button>
+        </div>
+
+        {error && (
+          <p className="mt-4 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300">
+            {error}
+          </p>
+        )}
+
+        {!session ? (
+          <form onSubmit={handleStart} className="mt-5 space-y-5">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="phone">Phone</Label>
+                <Input
+                  id="phone"
+                  inputMode="numeric"
+                  placeholder="10 digits"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="font-mono tabular-nums"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="name">Name</Label>
+                <Input
+                  id="name"
+                  placeholder="Optional"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Duration</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {DURATIONS.map((d) => (
+                  <button
+                    key={d.label}
+                    type="button"
+                    onClick={() => setMinutes(d.minutes)}
+                    className={cn(
+                      'rounded-md border px-2.5 py-1 text-[11px] font-mono tabular-nums transition-colors cursor-pointer',
+                      minutes === d.minutes
+                        ? 'border-[#5a5a63] text-zinc-100'
+                        : 'border-[#1e1e22] text-zinc-500 hover:text-zinc-200'
+                    )}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {games.length > 0 && (
+              <div className="space-y-2">
+                <Label>Games</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {games
+                    .filter((g) => g.is_active)
+                    .map((game) => {
+                      const active = gameIds.includes(game.id);
+                      return (
+                        <button
+                          key={game.id}
+                          type="button"
+                          onClick={() =>
+                            setGameIds((prev) =>
+                              prev.includes(game.id)
+                                ? prev.filter((id) => id !== game.id)
+                                : [...prev, game.id]
+                            )
+                          }
+                          className={cn(
+                            'rounded-md border px-2.5 py-1 text-[11px] transition-colors cursor-pointer',
+                            active
+                              ? 'border-[#5a5a63] text-zinc-100'
+                              : 'border-[#1e1e22] text-zinc-500 hover:text-zinc-200'
+                          )}
+                        >
+                          {game.title}
+                          {Number(game.hourly_rate) > Number(station.hourly_rate) && (
+                            <span className="ml-1 text-[10px] text-zinc-600 tabular-nums">
+                              {formatCurrency(Number(game.hourly_rate), currencySymbol)}/hr
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            {canBillControllers && (
+              <div className="space-y-2">
+                <Label>Extra controllers</Label>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPads((p) => Math.max(0, p - 1))}
+                  >
+                    &minus;
+                  </Button>
+                  <span className="w-8 text-center font-mono text-sm tabular-nums text-zinc-100">
+                    {pads}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPads((p) => Math.min(4, p + 1))}
+                  >
+                    +
+                  </Button>
+                  <span className="text-[11px] text-zinc-500 tabular-nums">
+                    {formatCurrency(Number(station.extra_controller_rate), currencySymbol)}
+                    /hr each
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between text-[11px] text-zinc-500">
+              <span>Rate</span>
+              <span className="font-mono tabular-nums text-zinc-300">
+                {formatCurrency(liveRate, currencySymbol)}/hr
+              </span>
+            </div>
+
+            <Button type="submit" className="w-full" disabled={busy}>
+              {busy ? 'Starting…' : 'Start session'}
+            </Button>
+          </form>
+        ) : (
+          <div className="mt-5 space-y-5">
+            <div className="rounded-lg border border-[#1e1e22] bg-[#0e0e10] p-4">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">
+                    {timer?.isPaused
+                      ? 'Paused'
+                      : timer?.isOvertime
+                        ? 'Overtime'
+                        : 'Remaining'}
+                  </p>
+                  <p
+                    className={cn(
+                      'font-mono text-3xl leading-none tabular-nums tracking-tight',
+                      timer?.isPaused
+                        ? 'text-amber-200'
+                        : timer?.isOvertime
+                          ? 'text-rose-300'
+                          : 'text-zinc-50'
+                    )}
+                  >
+                    {timer?.isPaused
+                      ? formatDurationClock(timer.elapsedSeconds)
+                      : timer?.remainingSeconds !== null && timer
+                        ? formatDurationClock(timer.remainingSeconds)
+                        : formatDurationClock(timer?.elapsedSeconds ?? 0)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">
+                    Bill
+                  </p>
+                  <p className="font-mono text-xl tabular-nums text-zinc-100">
+                    {formatCurrency(
+                      computeSessionBill({
+                        elapsedSeconds: timer?.elapsedSeconds ?? 0,
+                        hourlyRate: liveRate,
+                        extraControllers: session.extra_controllers,
+                        extraControllerRate:
+                          session.extra_controller_rate_snapshot,
+                        foodSubtotal,
+                      }).netPayable,
+                      currencySymbol
+                    )}
+                  </p>
+                </div>
+              </div>
+              <p className="mt-3 text-[11px] text-zinc-500">
+                <span className="font-mono text-zinc-400">
+                  {session.customer_phone}
+                </span>
+                {customer?.name ? ` · ${customer.name}` : ''}
+                {activeGames.length > 0
+                  ? ` · ${activeGames.map((g) => g.title).join(', ')}`
+                  : ''}
+              </p>
+            </div>
+
+            <div className="flex gap-1.5">
+              {(
+                [
+                  ['session', 'Session'],
+                  ['food', `Food${foodOrders.length ? ` (${foodOrders.length})` : ''}`],
+                  ['checkout', 'Checkout'],
+                ] as [View, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setView(key)}
+                  className={cn(
+                    'flex-1 rounded-md border px-2 py-1.5 text-[11px] transition-colors cursor-pointer',
+                    view === key
+                      ? 'border-[#5a5a63] text-zinc-100'
+                      : 'border-[#1e1e22] text-zinc-500 hover:text-zinc-200'
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {view === 'session' && (
+              <div className="space-y-4">
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-1"
+                    disabled={busy}
+                    onClick={session.status === 'paused' ? handleResume : handlePause}
+                  >
+                    {session.status === 'paused' ? 'Resume' : 'Pause'}
+                  </Button>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Extend</Label>
+                  <div className="flex gap-2">
+                    {EXTENSIONS.map((mins) => (
+                      <Button
+                        key={mins}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="flex-1 tabular-nums"
+                        disabled={busy}
+                        onClick={() => handleExtend(mins)}
+                      >
+                        +{mins}m
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 border-t border-[#1e1e22] pt-4 text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Rate</span>
+                    <span className="font-mono tabular-nums text-zinc-300">
+                      {formatCurrency(liveRate, currencySymbol)}/hr
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Food</span>
+                    <span className="font-mono tabular-nums text-zinc-300">
+                      {formatCurrency(foodSubtotal, currencySymbol)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Ends</span>
+                    <span className="font-mono tabular-nums text-zinc-300">
+                      {session.expected_end_at
+                        ? new Date(session.expected_end_at).toLocaleTimeString('en-IN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : 'Open'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {view === 'food' && (
+              <div className="space-y-4">
+                {foodOrders.length > 0 && (
+                  <div className="space-y-2">
+                    {foodOrders.map((order) => (
+                      <div
+                        key={order.id}
+                        className="flex items-center justify-between gap-2 border-b border-[#1e1e22] pb-2 text-[12px]"
+                      >
+                        <span className="truncate text-zinc-200">
+                          {order.item_name_snapshot}
+                          {order.qty > 1 && (
+                            <span className="ml-1 text-zinc-500 tabular-nums">
+                              &times;{order.qty}
+                            </span>
+                          )}
+                        </span>
+                        <span className="flex items-center gap-3">
+                          <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                            {formatCurrency(Number(order.line_total), currencySymbol)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFood(order.id)}
+                            className="text-[10px] text-zinc-600 hover:text-rose-300 cursor-pointer"
+                            disabled={busy}
+                          >
+                            remove
+                          </button>
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between pt-1 text-[12px]">
+                      <span className="text-zinc-500">Food total</span>
+                      <span className="font-mono tabular-nums text-zinc-100">
+                        {formatCurrency(foodSubtotal, currencySymbol)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <Label>Add item</Label>
+                  {menuItems.filter((item) => item.is_active).length === 0 ? (
+                    <p className="text-[11px] text-zinc-600">
+                      No active menu items. Add them in Settings &rarr; Menu.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {menuItems
+                        .filter((item) => item.is_active)
+                        .map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAddFood(item)}
+                            className="flex items-center justify-between gap-2 rounded-md border border-[#1e1e22] px-2.5 py-1.5 text-left text-[11px] text-zinc-300 transition-colors hover:border-[#34343a] hover:text-zinc-100 cursor-pointer disabled:opacity-50"
+                          >
+                            <span className="truncate">{item.name}</span>
+                            <span className="font-mono tabular-nums text-zinc-500">
+                              {formatCurrency(Number(item.price), currencySymbol)}
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {view === 'checkout' && previewBill && (
+              <div className="space-y-4">
+                <div className="space-y-1.5 text-[12px]">
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Gaming</span>
+                    <span className="font-mono tabular-nums text-zinc-300">
+                      {formatCurrency(previewBill.gamingSubtotal, currencySymbol)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Food</span>
+                    <span className="font-mono tabular-nums text-zinc-300">
+                      {formatCurrency(previewBill.foodSubtotal, currencySymbol)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-[#1e1e22] pt-1.5">
+                    <span className="text-zinc-500">Gross</span>
+                    <span className="font-mono tabular-nums text-zinc-200">
+                      {formatCurrency(previewBill.grossTotal, currencySymbol)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Discount</Label>
+                  <div className="flex gap-2">
+                    <Select
+                      value={discountType}
+                      onChange={(e) =>
+                        setDiscountType(e.target.value as 'flat' | 'percent')
+                      }
+                      className="w-28"
+                    >
+                      <option value="percent">%</option>
+                      <option value="flat">Flat</option>
+                    </Select>
+                    <Input
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={discountValue}
+                      onChange={(e) => setDiscountValue(e.target.value)}
+                      className="font-mono tabular-nums"
+                    />
+                  </div>
+                  <Input
+                    placeholder="Reason (logged to audit trail)"
+                    value={discountReason}
+                    onChange={(e) => setDiscountReason(e.target.value)}
+                  />
+                  <p className="text-[10px] text-zinc-600">
+                    {profile.role === 'owner'
+                      ? 'Owner: uncapped.'
+                      : `Cap ${Number(profile.max_discount_percent)}% · logged to audit trail.`}
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Payment</Label>
+                  <div className="flex gap-2">
+                    <Select
+                      value={paymentMode}
+                      onChange={(e) =>
+                        setPaymentMode(e.target.value as PaymentSplit['mode'])
+                      }
+                      className="w-28"
+                    >
+                      <option value="cash">Cash</option>
+                      <option value="upi">UPI</option>
+                      <option value="card">Card</option>
+                      <option value="due">Due</option>
+                    </Select>
+                    <Input
+                      inputMode="decimal"
+                      placeholder={String(previewBill.netPayable)}
+                      value={amountPaidInput}
+                      onChange={(e) => setAmountPaidInput(e.target.value)}
+                      disabled={paymentMode === 'due'}
+                      className="font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-between border-t border-[#1e1e22] pt-3">
+                  <span className="text-sm text-zinc-400">Payable</span>
+                  <span className="font-mono text-xl tabular-nums text-zinc-50">
+                    {formatCurrency(previewBill.netPayable, currencySymbol)}
+                  </span>
+                </div>
+
+                <Button
+                  type="button"
+                  className="w-full"
+                  disabled={busy}
+                  onClick={handleCheckout}
+                >
+                  {busy ? 'Closing…' : 'Close session & collect'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
