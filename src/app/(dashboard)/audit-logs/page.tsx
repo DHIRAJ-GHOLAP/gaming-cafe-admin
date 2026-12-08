@@ -1,10 +1,13 @@
+import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { isOwner } from '@/lib/permissions';
-import { PhasePlaceholder } from '@/components/layout/PhasePlaceholder';
-import type { Profile } from '@/types/database';
+import { AuditLogViewer } from '@/components/audit/AuditLogViewer';
+import type { AuditLog, Profile } from '@/types/database';
 
-export default async function AuditLogsPage() {
+async function AuditLogsContent() {
+  await connection();
   const supabase = await createClient();
   const {
     data: { user },
@@ -18,12 +21,32 @@ export default async function AuditLogsPage() {
     .single<Profile>();
   if (!isOwner(profile)) redirect('/');
 
+  const [{ data: logs }, { data: actors }] = await Promise.all([
+    supabase
+      .from('audit_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(200)
+      .returns<AuditLog[]>(),
+    supabase
+      .from('profiles')
+      .select('id, full_name')
+      .returns<{ id: string; full_name: string }[]>(),
+  ]);
+
+  return <AuditLogViewer logs={logs ?? []} actors={actors ?? []} />;
+}
+
+export default function AuditLogsPage() {
   return (
-    <PhasePlaceholder
-      title="Audit Logs"
-      phase="Phase 4"
-      ownerOnly
-      description="Immutable Owner-only timeline of manual rate overrides, applied discounts, and post-close bill edits."
-    />
+    <Suspense
+      fallback={
+        <div className="rounded-xl border border-zinc-800 bg-[#111114] p-8 text-sm text-zinc-400">
+          Loading audit trail...
+        </div>
+      }
+    >
+      <AuditLogsContent />
+    </Suspense>
   );
 }
