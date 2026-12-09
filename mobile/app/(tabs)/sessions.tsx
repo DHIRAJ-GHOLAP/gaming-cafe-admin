@@ -66,7 +66,7 @@ export default function SessionsScreen() {
         {sessions.map((s) => (
           <View key={s.id} style={{ backgroundColor: "#0f172a", borderRadius: 10, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: "#1e293b" }}>
             <Pressable onPress={() => router.push(`/receipt/${s.id}`)}>
-              <Text style={{ color: "#f1f5f9", fontWeight: "600" }}>{s.id} · {s.customer_name || s.customer_phone}</Text>
+              <Text style={{ color: "#f1f5f9", fontWeight: "600" }}>{s.id} · {s.customer_phone}</Text>
               <Text style={{ color: "#94a3b8", fontSize: 12, marginTop: 2 }}>{s.status} · {formatMoney(s.final_total || 0)}</Text>
             </Pressable>
             {s.status !== "completed" && s.status !== "cancelled" ? (
