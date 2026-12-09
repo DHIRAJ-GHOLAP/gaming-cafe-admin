@@ -99,6 +99,10 @@ export interface Session {
   notes: string | null;
   created_by: string | null;
   closed_by: string | null;
+  refund_amount: number;
+  refund_reason: string | null;
+  refunded_at: string | null;
+  refunded_by: string | null;
   created_at: string;
 }
 

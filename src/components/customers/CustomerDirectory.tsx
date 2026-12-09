@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { cn, formatCurrency } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
+import { createClient } from '@/lib/supabase/client';
 import type { SessionStatus } from '@/types/database';
 
 export interface CustomerHistoryEntry {
@@ -24,6 +25,8 @@ export interface CustomerRow {
   spend: number;
   dues: number;
   active: boolean;
+  loyaltyTier: 'Bronze' | 'Silver' | 'Gold';
+  loyaltyPoints: number;
   lastVisitAt: string | null;
   history: CustomerHistoryEntry[];
 }
@@ -50,8 +53,34 @@ function formatDate(iso: string | null): string {
 }
 
 export function CustomerDirectory({ rows, currencySymbol }: CustomerDirectoryProps) {
+  const supabase = useMemo(() => createClient(), []);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
+
+  async function handleRefund(entry: CustomerHistoryEntry) {
+    const amt = window.prompt('Refund amount (0 for none):', '0');
+    if (amt === null) return;
+    const reason = window.prompt('Refund reason:', '') ?? '';
+    const { data: userData } = await supabase.auth.getUser();
+    await supabase
+      .from('sessions')
+      .update({
+        refund_amount: Number(amt) || 0,
+        refund_reason: reason.trim() || null,
+        refunded_at: new Date().toISOString(),
+        refunded_by: userData.user?.id ?? null,
+      })
+      .eq('id', entry.id);
+    await supabase.from('audit_logs').insert({
+      actor_id: userData.user?.id ?? null,
+      action: 'session.refund',
+      entity_table: 'sessions',
+      entity_id: entry.id,
+      old_value: { refund_amount: 0 },
+      new_value: { refund_amount: Number(amt) || 0, reason: reason.trim() || null },
+    });
+    window.location.reload();
+  }
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -142,6 +171,19 @@ export function CustomerDirectory({ rows, currencySymbol }: CustomerDirectoryPro
                           On floor
                         </span>
                       )}
+                      <span
+                        className={cn(
+                          'text-[10px] uppercase tracking-[0.12em] px-1.5 py-0.5 rounded border',
+                          row.loyaltyTier === 'Gold'
+                            ? 'border-amber-500/40 text-amber-300'
+                            : row.loyaltyTier === 'Silver'
+                              ? 'border-zinc-400/40 text-zinc-300'
+                              : 'border-orange-700/40 text-orange-400'
+                        )}
+                        title={`${row.loyaltyPoints} points`}
+                      >
+                        {row.loyaltyTier}
+                      </span>
                     </span>
                     <span className="block font-mono text-[11px] tabular-nums text-zinc-500">
                       {row.phone}
@@ -206,6 +248,15 @@ export function CustomerDirectory({ rows, currencySymbol }: CustomerDirectoryPro
                                   )}{' '}
                                   due
                                 </span>
+                              )}
+                              {entry.status === 'completed' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRefund(entry)}
+                                  className="text-[10px] text-zinc-500 hover:text-rose-300 cursor-pointer"
+                                >
+                                  Refund
+                                </button>
                               )}
                             </span>
                           </div>

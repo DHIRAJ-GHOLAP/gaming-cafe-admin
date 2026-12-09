@@ -79,6 +79,9 @@ async function CustomersContent() {
       seconds: closed.reduce((sum, s) => sum + sessionSeconds(s), 0),
       spend,
       dues: Math.max(0, Math.round(spend - paid)),
+      loyaltyTier:
+        closed.length >= 10 ? 'Gold' : closed.length >= 3 ? 'Silver' : 'Bronze',
+      loyaltyPoints: Math.floor(spend / 10),
       active: history.some((s) => s.status === 'active' || s.status === 'paused'),
       lastVisitAt: history[0]?.started_at ?? null,
       history: history.slice(0, 20).map((s) => ({
