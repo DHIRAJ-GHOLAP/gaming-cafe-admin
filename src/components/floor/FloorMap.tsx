@@ -176,31 +176,54 @@ export function FloorMap({
       </div>
 
       {/* Map canvas */}
-      <div className="rounded-xl border border-[#1e1e22] bg-[#0b0b0d] p-3 lg:p-5">
-        <div className="relative w-full" style={{ aspectRatio: '4 / 3' }}>
+      <div className="rounded-2xl border border-[#2a2a30] bg-gradient-to-b from-[#0f0f13] to-[#07070a] p-4 lg:p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+        <div
+          className="relative w-full overflow-hidden rounded-xl border border-[#1f1f26]"
+          style={{
+            aspectRatio: '4 / 3',
+            backgroundImage:
+              'linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px)',
+            backgroundSize: '5% 6.66%',
+            backgroundColor: '#09090c',
+          }}
+        >
           {/* Room outline */}
-          <div className="absolute inset-0 rounded-lg border border-[#2a2a30] bg-[#08080a]" />
+          <div className="absolute inset-0 rounded-xl border border-[#2a2a32] bg-gradient-to-br from-[#0c0c10] via-[#09090c] to-[#06060a]" />
+          {/* Vignette */}
+          <div className="pointer-events-none absolute inset-0 rounded-xl" style={{ background: 'radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,0.35) 100%)' }} />
 
           {MAP_SLOTS.map((slot) => {
             if (slot.kind === 'door') {
               return (
                 <div
                   key={slot.key}
-                  className="absolute flex items-center justify-center rounded-md border border-[#34343a] bg-[#141418] text-[10px] uppercase tracking-[0.16em] text-zinc-400"
+                  className="absolute flex flex-col items-center justify-center rounded-md border border-[#3a3a44] bg-gradient-to-b from-[#1a1a20] to-[#101014] text-[9px] uppercase tracking-[0.2em] text-zinc-400 shadow-lg"
                   style={slot.style}
                 >
-                  Entrance
+                  <span className="h-3 w-6 rounded-sm border border-[#5a5a66] bg-[#2a2a32]" />
+                  <span className="mt-1">Entrance</span>
                 </div>
               );
             }
             if (slot.kind === 'zone') {
+              const isKitchen = slot.key === 'kitchen';
               return (
                 <div
                   key={slot.key}
-                  className="absolute flex items-center justify-center rounded-md border border-dashed border-[#2a2a30] bg-[#0e0e10]/60 text-[11px] text-zinc-500"
+                  className={cn(
+                    'absolute flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed text-[11px] text-zinc-400',
+                    isKitchen
+                      ? 'border-amber-500/30 bg-amber-500/5'
+                      : 'border-sky-500/30 bg-sky-500/5'
+                  )}
                   style={slot.style}
                 >
-                  {slot.label}
+                  <span className="text-[10px] uppercase tracking-[0.16em] text-zinc-500">
+                    {slot.label}
+                  </span>
+                  <span className="text-[9px] text-zinc-600">
+                    {isKitchen ? 'counter attached' : 'front desk'}
+                  </span>
                 </div>
               );
             }
@@ -221,32 +244,37 @@ export function FloorMap({
                 type="button"
                 onClick={() => setSelectedStation(station)}
                 className={cn(
-                  'absolute flex flex-col justify-between gap-1 rounded-lg border bg-[#0e0e10] p-2 text-left transition-colors hover:border-[#3a3a42] cursor-pointer overflow-hidden',
+                  'absolute flex flex-col justify-between gap-1.5 rounded-xl border bg-gradient-to-b from-[#14141a] to-[#0d0d12] p-2.5 text-left transition-all duration-200 cursor-pointer overflow-hidden backdrop-blur-sm hover:-translate-y-0.5 hover:shadow-xl',
                   style.ring,
-                  selectedStation?.id === station.id && 'border-[#6a6a73]'
+                  selectedStation?.id === station.id && 'border-[#8a8a96] shadow-[0_0_0_1px_#8a8a96,0_8px_24px_rgba(0,0,0,0.5)]'
                 )}
-                style={slot.style}
+                style={{ ...slot.style, boxShadow: '0 4px 16px rgba(0,0,0,0.4)' }}
               >
+                {/* accent line */}
+                <span className={cn('absolute top-0 left-0 right-0 h-[2px]', style.dot.replace('animate-ending-soon', ''))} />
                 <div className="flex items-center justify-between gap-1">
                   <span className="font-mono text-[9px] text-zinc-500 tabular-nums">
                     #{String(station.slot_number).padStart(2, '0')}
                   </span>
                   <span className={cn('flex items-center gap-1 text-[9px] uppercase tracking-[0.12em] font-medium', style.text)}>
-                    <span className={cn('h-1.5 w-1.5 rounded-full', style.dot)} />
+                    <span className={cn('h-1.5 w-1.5 rounded-full shadow-[0_0_6px_currentColor]', style.dot)} />
                     {style.label}
                   </span>
                 </div>
-                <p className="text-[11px] font-medium text-zinc-100 truncate">{station.name}</p>
+                <p className="text-[12px] font-semibold text-zinc-100 truncate tracking-tight">{station.name}</p>
                 {activeSession && timer ? (
                   <>
-                    <p className={cn('font-mono text-base leading-none tabular-nums tracking-tight', status === 'PAUSED' ? 'text-amber-200' : status === 'ENDING_SOON' ? 'text-amber-300' : 'text-zinc-50')}>
+                    <p className={cn('font-mono text-lg leading-none tabular-nums tracking-tight drop-shadow', status === 'PAUSED' ? 'text-amber-200' : status === 'ENDING_SOON' ? 'text-amber-300' : 'text-zinc-50')}>
                       {timer.remainingSeconds !== null ? formatDurationClock(timer.remainingSeconds) : formatDurationClock(timer.elapsedSeconds)}
                     </p>
                     <p className="text-[9px] text-zinc-400 truncate">
                       {activeGameTitles.length > 0 ? activeGameTitles.join(', ') : 'No game'}
                     </p>
-                    <div className="h-1 w-full rounded bg-[#1e1e22] overflow-hidden">
-                      <div className="h-full rounded bg-rose-400/70" style={{ width: `${progress}%` }} />
+                    <div className="h-1.5 w-full rounded-full bg-[#1a1a22] overflow-hidden">
+                      <div
+                        className={cn('h-full rounded-full transition-all', status === 'ENDING_SOON' ? 'bg-amber-400' : status === 'PAUSED' ? 'bg-amber-300' : 'bg-rose-400')}
+                        style={{ width: `${progress}%` }}
+                      />
                     </div>
                   </>
                 ) : status === 'PRE_BOOKED' && upcomingBooking ? (
@@ -254,7 +282,7 @@ export function FloorMap({
                     Arrives {new Date(upcomingBooking.start_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
                   </p>
                 ) : (
-                  <p className="text-[9px] text-emerald-300/90">Open</p>
+                  <p className="text-[9px] text-emerald-300/90 font-medium">Available</p>
                 )}
               </button>
             );
