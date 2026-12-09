@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View, Pressable, TextInput, Alert } from "react-native";
-import { getDemoRole, setDemoRole, signIn, signOut, currentMode, getSessionContext } from "../src/lib/auth";
-import { getSettings } from "../src/lib/data";
-import type { CafeSettings } from "../src/types/database";
+import { useRouter } from "expo-router";
+import { getDemoRole, setDemoRole, signIn, signOut, currentMode, getSessionContext } from "../../src/lib/auth";
+import { getSettings } from "../../src/lib/data";
+import type { CafeSettings } from "../../src/types/database";
 
 export default function SettingsScreen() {
+  const router = useRouter();
   const [role, setR] = useState(getDemoRole());
   const [settings, setSettings] = useState<CafeSettings | null>(null);
   const [email, setEmail] = useState("");
@@ -38,6 +40,7 @@ export default function SettingsScreen() {
   const handleSignOut = async () => {
     await signOut();
     setProfileName("");
+    if (currentMode() === "supabase") router.replace("/login");
   };
 
   return (

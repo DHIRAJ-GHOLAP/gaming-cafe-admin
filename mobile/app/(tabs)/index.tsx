@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View, Pressable } from "react-native";
 import { useRouter } from "expo-router";
-import { listStations, listSessions } from "../src/lib/data";
-import { stationLiveState } from "../src/lib/billing";
-import type { Station, Session } from "../src/types/database";
+import { listStations, listSessions } from "../../src/lib/data";
+import { stationLiveState } from "../../src/lib/billing";
+import type { Station, Session } from "../../src/types/database";
 
 const STATUS_COLOR: Record<string, string> = {
   empty: "#10b981",

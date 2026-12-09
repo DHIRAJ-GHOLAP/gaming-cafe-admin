@@ -1,48 +1,35 @@
-import { Tabs } from "expo-router";
-import { StatusBar } from "expo-status-bar";
+import { Stack, useRouter, useSegments } from "expo-router";
+import { useEffect, useState } from "react";
+import { getSessionContext } from "../src/lib/auth";
 
-export default function Layout() {
+export default function RootLayout() {
+  const segments = useSegments();
+  const router = useRouter();
+  const [ready, setReady] = useState(false);
+  const [authed, setAuthed] = useState(true);
+
+  useEffect(() => {
+    (async () => {
+      const ctx = await getSessionContext();
+      setAuthed(!!ctx);
+      setReady(true);
+    })();
+  }, [segments]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const inLogin = segments[0] === "login";
+    if (!authed && !inLogin) router.replace("/login");
+    if (authed && inLogin) router.replace("/(tabs)");
+  }, [ready, authed, segments]);
+
+  if (!ready) return null;
+
   return (
-    <>
-      <StatusBar style="light" />
-      <Tabs
-        screenOptions={{
-          tabBarActiveTintColor: "#34d399",
-          tabBarInactiveTintColor: "#94a3b8",
-          tabBarStyle: { backgroundColor: "#0f172a", borderTopColor: "#1e293b" },
-          headerStyle: { backgroundColor: "#0f172a" },
-          headerTintColor: "#f1f5f9",
-        }}
-      >
-        <Tabs.Screen
-          name="index"
-          options={{
-            title: "Floor",
-
-          }}
-        />
-        <Tabs.Screen
-          name="sessions"
-          options={{
-            title: "Sessions",
-
-          }}
-        />
-        <Tabs.Screen
-          name="customers"
-          options={{
-            title: "Customers",
-
-          }}
-        />
-        <Tabs.Screen
-          name="settings"
-          options={{
-            title: "Settings",
-
-          }}
-        />
-      </Tabs>
-    </>
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="login" />
+      <Stack.Screen name="receipt/[id]" />
+    </Stack>
   );
 }

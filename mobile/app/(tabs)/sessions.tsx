@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View, Pressable, Modal, TextInput, Alert } from "react-native";
 import { useRouter } from "expo-router";
-import { listSessions, listStations, startSession, closeSession } from "../src/lib/data";
-import { formatMoney } from "../src/lib/billing";
-import type { Session, Station } from "../src/types/database";
+import { listSessions, listStations, startSession, closeSession } from "../../src/lib/data";
+import { formatMoney } from "../../src/lib/billing";
+import type { Session, Station } from "../../src/types/database";
 
 export default function SessionsScreen() {
   const router = useRouter();

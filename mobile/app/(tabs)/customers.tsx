@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View, Pressable } from "react-native";
 import { useRouter } from "expo-router";
-import { listCustomers, listSessionsByPhone } from "../src/lib/data";
-import type { Customer } from "../src/types/database";
+import { listCustomers, listSessionsByPhone } from "../../src/lib/data";
+import type { Customer } from "../../src/types/database";
 
 export default function CustomersScreen() {
   const router = useRouter();
