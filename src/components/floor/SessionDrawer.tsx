@@ -450,11 +450,24 @@ export function SessionDrawer({
 
   async function handleRemoveFood(orderId: string) {
     await run(async () => {
+      const order =
+        visibleFoodOrders.find((o) => o.id === orderId) ??
+        foodOrders.find((o) => o.id === orderId) ??
+        addedFood.find((o) => o.id === orderId);
       const { error: removeError } = await supabase
         .from('session_food_orders')
         .delete()
         .eq('id', orderId);
       throwOn(removeError);
+      if (order?.menu_item_id) {
+        const menuItem = menuItems.find((m) => m.id === order.menu_item_id);
+        if (menuItem && menuItem.stock_qty !== null) {
+          await supabase
+            .from('menu_items')
+            .update({ stock_qty: menuItem.stock_qty + 1 })
+            .eq('id', menuItem.id);
+        }
+      }
       await supabase.from('audit_logs').insert({
         actor_id: profile.id,
         action: 'session.food_remove',

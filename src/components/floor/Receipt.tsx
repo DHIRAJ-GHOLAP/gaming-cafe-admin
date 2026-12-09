@@ -56,16 +56,22 @@ export function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => v
   const [rating, setRating] = useState<number | null>(null);
   const [comment, setComment] = useState('');
   const [sent, setSent] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const sym = data.currencySymbol;
 
   async function submitFeedback() {
     if (rating === null) return;
-    await supabase.from('feedback').insert({
+    setFeedbackError(null);
+    const { error } = await supabase.from('feedback').insert({
       session_id: data.sessionId,
       customer_phone: data.customerPhone,
       rating,
       comment: comment.trim() || null,
     });
+    if (error) {
+      setFeedbackError(error.message);
+      return;
+    }
     setSent(true);
   }
   return (
@@ -189,6 +195,11 @@ export function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => v
             </p>
           ) : (
             <>
+              {feedbackError && (
+                <p className="text-[11px] text-rose-300 text-center">
+                  {feedbackError}
+                </p>
+              )}
               <p className="text-[10px] uppercase tracking-[0.12em] text-zinc-500 text-center">
                 Rate your visit
               </p>

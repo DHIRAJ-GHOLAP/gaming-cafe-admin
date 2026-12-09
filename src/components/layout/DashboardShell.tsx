@@ -11,6 +11,7 @@ import {
   Megaphone,
   Landmark,
   ShieldAlert,
+  MessageSquare,
   Settings,
   LogOut,
   Menu,
@@ -35,6 +36,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/announcements', label: 'Announcements', icon: Megaphone, ownerOnly: true },
   { href: '/finance', label: 'Finance', icon: Landmark, ownerOnly: true },
   { href: '/audit-logs', label: 'Audit logs', icon: ShieldAlert, ownerOnly: true },
+  { href: '/feedback', label: 'Feedback', icon: MessageSquare, ownerOnly: true },
   { href: '/settings', label: 'Settings', icon: Settings, ownerOnly: true },
 ];
 
