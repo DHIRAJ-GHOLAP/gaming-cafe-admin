@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { isOwner } from '@/lib/permissions';
+import { canAccessRoute, homeRouteFor } from '@/lib/permissions';
 import type { Profile } from '@/types/database';
 
 async function FeedbackContent() {
@@ -17,7 +17,7 @@ async function FeedbackContent() {
     .select('*')
     .eq('id', user.id)
     .single<Profile>();
-  if (!isOwner(profile)) redirect('/');
+  if (!canAccessRoute(profile, '/feedback')) redirect(homeRouteFor(profile));
 
   const { data: feedback } = await supabase
     .from('feedback')

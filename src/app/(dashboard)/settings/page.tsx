@@ -1,6 +1,13 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
-import { isOwner } from '@/lib/permissions';
+import {
+  canAccessSettings,
+  canManagePricing,
+  canManageWhatsApp,
+  canResetStaffPassword,
+  homeRouteFor,
+  isOwner,
+} from '@/lib/permissions';
 import { SettingsManager } from '@/components/settings/SettingsManager';
 import type {
   CafeSettings,
@@ -27,8 +34,8 @@ export default async function SettingsPage() {
     .eq('id', user.id)
     .single<Profile>();
 
-  if (!isOwner(profile)) {
-    redirect('/');
+  if (!canAccessSettings(profile)) {
+    redirect(homeRouteFor(profile));
   }
 
   const [
@@ -101,6 +108,10 @@ export default async function SettingsPage() {
       initialMenu={menu ?? []}
       initialProfiles={profiles ?? []}
       initialWhatsAppCredentials={safeWhatsAppCredentials}
+      canEditPricing={canManagePricing(profile)}
+      canEditWhatsApp={canManageWhatsApp(profile)}
+      canResetPasswords={canResetStaffPassword(profile)}
+      canManageStaff={isOwner(profile)}
     />
   );
 }

@@ -12,12 +12,14 @@ import {
   Landmark,
   ShieldAlert,
   MessageSquare,
+  ChefHat,
   Settings,
   LogOut,
   Menu,
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { canAccessRoute, ROLE_LABELS } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import type { CafeSettings, Profile } from '@/types/database';
 
@@ -33,6 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/floor-map', label: 'Floor Map', icon: Map },
   { href: '/bookings', label: 'Bookings', icon: CalendarClock, ownerOnly: true },
   { href: '/customers', label: 'Customers', icon: Users },
+  { href: '/kitchen', label: 'Kitchen', icon: ChefHat },
   { href: '/announcements', label: 'Announcements', icon: Megaphone, ownerOnly: true },
   { href: '/finance', label: 'Finance', icon: Landmark, ownerOnly: true },
   { href: '/audit-logs', label: 'Audit logs', icon: ShieldAlert, ownerOnly: true },
@@ -61,7 +64,10 @@ export function DashboardShell({
   const [clockText, setClockText] = useState<string>('');
 
   const isOwnerRole = profile.role === 'owner';
-  const visibleNavItems = NAV_ITEMS.filter((item) => !item.ownerOnly || isOwnerRole);
+  const isKitchenRole = profile.role === 'kitchen';
+  const visibleNavItems = NAV_ITEMS.filter((item) =>
+    canAccessRoute(profile, item.href)
+  );
 
   useEffect(() => {
     const updateClock = () => {
@@ -156,8 +162,9 @@ export function DashboardShell({
           <div className="px-2">
             <p className="text-[12px] text-zinc-300 truncate">{profile.full_name}</p>
             <p className="text-[10px] text-zinc-600">
-              {isOwnerRole ? 'Owner' : 'Sub-admin'}
+              {ROLE_LABELS[profile.role] ?? 'Staff'}
               {!isOwnerRole &&
+                !isKitchenRole &&
                 (profile.can_apply_discount
                   ? ` · ${profile.max_discount_percent}% cap`
                   : ' · no discounts')}
@@ -249,7 +256,7 @@ export function DashboardShell({
               {clockText || '--:--:--'}
             </span>
             <span className="lg:hidden text-[10px] uppercase tracking-[0.14em] text-zinc-600">
-              {isOwnerRole ? 'Owner' : 'Staff'}
+              {ROLE_LABELS[profile.role] ?? 'Staff'}
             </span>
           </div>
         </header>

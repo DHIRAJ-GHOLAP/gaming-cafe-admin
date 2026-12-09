@@ -9,12 +9,14 @@ const createStaffSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6, 'Password must be at least 6 characters'),
   full_name: z.string().min(2),
-  role: z.enum(['owner', 'sub_admin']).default('sub_admin'),
+  role: z
+    .enum(['owner', 'admin', 'sub_admin', 'manager', 'staff', 'kitchen'])
+    .default('staff'),
   max_discount_percent: z.number().min(0).max(100).default(10),
   can_apply_discount: z.boolean().default(true),
 });
 
-async function requireOwner() {
+async function requireManagerLevel() {
   const supabase = await createClient();
   const {
     data: { user },
@@ -30,8 +32,17 @@ async function requireOwner() {
     .eq('id', user.id)
     .single<Profile>();
 
-  if (!profile || !profile.is_active || profile.role !== 'owner') {
-    return { error: NextResponse.json({ error: 'Forbidden: Owner only' }, { status: 403 }) };
+  if (
+    !profile ||
+    !profile.is_active ||
+    !['owner', 'admin', 'sub_admin'].includes(profile.role)
+  ) {
+    return {
+      error: NextResponse.json(
+        { error: 'Forbidden: Owner, admin or sub-admin only' },
+        { status: 403 }
+      ),
+    };
   }
 
   return { user, profile };
@@ -62,7 +73,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const auth = await requireOwner();
+  const auth = await requireManagerLevel();
   if ('error' in auth && auth.error) return auth.error;
 
   try {
@@ -72,6 +83,17 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || 'Invalid staff input' },
         { status: 400 }
+      );
+    }
+
+    // Only the owner can create another owner.
+    if (
+      parsed.data.role === 'owner' &&
+      (!('profile' in auth) || auth.profile.role !== 'owner')
+    ) {
+      return NextResponse.json(
+        { error: 'Only the owner can create an owner account.' },
+        { status: 403 }
       );
     }
 

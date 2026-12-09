@@ -44,6 +44,10 @@ interface SettingsManagerProps {
   initialMenu: MenuItem[];
   initialProfiles: Profile[];
   initialWhatsAppCredentials: WhatsAppCredentials;
+  canEditPricing: boolean;
+  canEditWhatsApp: boolean;
+  canResetPasswords: boolean;
+  canManageStaff: boolean;
 }
 
 const TABS: {
@@ -67,6 +71,10 @@ export function SettingsManager({
   initialMenu,
   initialProfiles,
   initialWhatsAppCredentials,
+  canEditPricing,
+  canEditWhatsApp,
+  canResetPasswords,
+  canManageStaff,
 }: SettingsManagerProps) {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>('stations');
   const [settings, setSettings] = useState<CafeSettings>(initialSettings);
@@ -92,7 +100,8 @@ export function SettingsManager({
             Cafe Configuration &amp; Settings
           </h1>
           <p className="text-sm text-zinc-400">
-            Owner-only controls for floor stations, rates, games, snacks, staff caps, and WhatsApp defaults.
+            Controls for floor stations, rates, games, snacks, staff roles and
+            WhatsApp defaults. Rates and WhatsApp keys are owner-only.
           </p>
         </div>
         <button
@@ -152,7 +161,7 @@ export function SettingsManager({
       )}
 
       <div className="flex flex-wrap gap-2 border-b border-zinc-800 pb-3">
-        {TABS.map((tab) => {
+        {TABS.filter((tab) => tab.key !== 'whatsapp' || canEditWhatsApp).map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.key;
           return (
@@ -207,6 +216,8 @@ export function SettingsManager({
           currentUserId={currentUserId}
           onChange={setProfiles}
           onNotice={showNotice}
+          canResetPasswords={canResetPasswords}
+          canManageStaff={canManageStaff}
         />
       )}
 
@@ -215,6 +226,7 @@ export function SettingsManager({
           settings={settings}
           onChange={setSettings}
           onNotice={showNotice}
+          canEditPricing={canEditPricing}
         />
       )}
 

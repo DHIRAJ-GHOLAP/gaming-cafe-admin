@@ -1,4 +1,12 @@
-export type StaffRole = 'owner' | 'sub_admin';
+export type StaffRole =
+  | 'owner'
+  | 'admin'
+  | 'sub_admin'
+  | 'manager'
+  | 'staff'
+  | 'kitchen';
+
+export type FoodOrderStatus = 'pending' | 'ready' | 'delivered';
 
 export type StationCategory = 'driving_sim' | 'ps5' | 'rc_zone' | 'other';
 export type FloorZone = 'left' | 'center' | 'right' | 'front';
@@ -132,6 +140,12 @@ export interface SessionFoodOrder {
   qty: number;
   unit_price_snapshot: number;
   line_total: number;
+  // Kitchen flow (migration 013). Older rows read as 'pending'.
+  status?: FoodOrderStatus;
+  ready_at?: string | null;
+  ready_by?: string | null;
+  delivered_at?: string | null;
+  delivered_by?: string | null;
   created_at: string;
 }
 

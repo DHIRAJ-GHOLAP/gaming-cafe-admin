@@ -29,8 +29,17 @@ async function requireOwner() {
     .eq('id', user.id)
     .single<Profile>();
 
-  if (!profile || !profile.is_active || profile.role !== 'owner') {
-    return { error: NextResponse.json({ error: 'Forbidden: Owner only' }, { status: 403 }) };
+  if (
+    !profile ||
+    !profile.is_active ||
+    !['owner', 'admin'].includes(profile.role)
+  ) {
+    return {
+      error: NextResponse.json(
+        { error: 'Forbidden: Owner or admin only' },
+        { status: 403 }
+      ),
+    };
   }
 
   return { user, profile };

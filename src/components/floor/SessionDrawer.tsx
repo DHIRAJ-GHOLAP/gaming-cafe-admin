@@ -462,16 +462,16 @@ export function SessionDrawer({
 
   async function handleExtend(addMinutes: number) {
     if (!session) return;
-    const isOwner = profile.role === 'owner';
+    const isAdminLevel = profile.role === 'owner' || profile.role === 'admin';
     const expired = timer?.isOvertime ?? false;
 
-    // Once the booked time has run out, a non-owner may grant exactly one
-    // extra hour. Anything beyond that needs the owner.
-    if (expired && (session.grace_hour_used ?? false) && !isOwner) {
+    // Once the booked time has run out, other roles may grant exactly one
+    // extra hour. Anything beyond that needs the owner or an admin.
+    if (expired && (session.grace_hour_used ?? false) && !isAdminLevel) {
       setError('Time ended — ask the owner to extend.');
       return;
     }
-    if (expired && !(session.grace_hour_used ?? false) && !isOwner && addMinutes !== 60) {
+    if (expired && !(session.grace_hour_used ?? false) && !isAdminLevel && addMinutes !== 60) {
       setError('Only one more hour can be given after time runs out.');
       return;
     }
@@ -508,7 +508,7 @@ export function SessionDrawer({
         old_value: { expected_end_at: session.expected_end_at },
         new_value: { added_minutes: addMinutes, grace_used: wantsGrace },
       });
-    }, { kind: 'session.extend', payload: { sessionId: session.id, addMinutes, expectedEndAt: session.expected_end_at, graceHourUsed: session.grace_hour_used ?? false, isOwner: profile.role === 'owner', profileId: profile.id } });
+    }, { kind: 'session.extend', payload: { sessionId: session.id, addMinutes, expectedEndAt: session.expected_end_at, graceHourUsed: session.grace_hour_used ?? false, isOwner: profile.role === 'owner' || profile.role === 'admin', profileId: profile.id } });
   }
 
   async function handleAddFood(item: MenuItem) {
@@ -1433,9 +1433,10 @@ export function SessionDrawer({
                     const expired = timer?.isOvertime ?? false;
                     const graceAvailable = expired && !(session.grace_hour_used ?? false);
                     const graceUsed = expired && (session.grace_hour_used ?? false);
-                    const isOwner = profile.role === 'owner';
+                    const isAdminLevel =
+                      profile.role === 'owner' || profile.role === 'admin';
 
-                    if (graceUsed && !isOwner) {
+                    if (graceUsed && !isAdminLevel) {
                       return (
                         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
                           Time ended — ask the owner to extend.
@@ -1634,8 +1635,8 @@ export function SessionDrawer({
                     onChange={(e) => setDiscountReason(e.target.value)}
                   />
                   <p className="text-[10px] text-zinc-600">
-                    {profile.role === 'owner'
-                      ? 'Owner: uncapped.'
+                    {profile.role === 'owner' || profile.role === 'admin'
+                      ? 'Owner / admin: uncapped.'
                       : `Cap ${Number(profile.max_discount_percent)}% · logged to audit trail.`}
                   </p>
                 </div>

@@ -1,6 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { canAccessRoute } from '@/lib/permissions';
+import { canAccessRoute, homeRouteFor } from '@/lib/permissions';
 import type { Profile } from '@/types/database';
 
 export async function updateSession(request: NextRequest) {
@@ -82,13 +82,13 @@ export async function updateSession(request: NextRequest) {
 
   if (isLoginRoute) {
     const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = '/';
+    homeUrl.pathname = homeRouteFor(profile);
     return NextResponse.redirect(homeUrl);
   }
 
   if (!canAccessRoute(profile, pathname)) {
     const homeUrl = request.nextUrl.clone();
-    homeUrl.pathname = '/';
+    homeUrl.pathname = homeRouteFor(profile);
     return NextResponse.redirect(homeUrl);
   }
 

@@ -20,6 +20,8 @@ interface StaffTabProps {
   currentUserId: string;
   onChange: (next: Profile[]) => void;
   onNotice: (msg: string, isError?: boolean) => void;
+  canResetPasswords: boolean;
+  canManageStaff: boolean;
 }
 
 export function StaffTab({
@@ -27,6 +29,8 @@ export function StaffTab({
   currentUserId,
   onChange,
   onNotice,
+  canResetPasswords,
+  canManageStaff,
 }: StaffTabProps) {
   const supabase = createClient();
   const [form, setForm] = useState({
@@ -181,6 +185,10 @@ export function StaffTab({
                 onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as StaffRole }))}
               >
                 <option value="sub_admin">Sub-Admin</option>
+                <option value="admin">Admin</option>
+                <option value="manager">Manager</option>
+                <option value="staff">Staff</option>
+                <option value="kitchen">Kitchen</option>
                 <option value="owner">Owner</option>
               </Select>
             </div>
@@ -227,7 +235,7 @@ export function StaffTab({
                 <div className="md:col-span-2 space-y-1">
                   <Label>Role</Label>
                   <Select
-                    disabled={isSelf}
+                    disabled={isSelf || !canManageStaff}
                     value={p.role}
                     onChange={(e) =>
                       onChange(
@@ -238,7 +246,11 @@ export function StaffTab({
                     }
                   >
                     <option value="owner">Owner</option>
+                    <option value="admin">Admin</option>
                     <option value="sub_admin">Sub-Admin</option>
+                    <option value="manager">Manager</option>
+                    <option value="staff">Staff</option>
+                    <option value="kitchen">Kitchen</option>
                   </Select>
                 </div>
                 <div className="md:col-span-2 space-y-1">
@@ -279,7 +291,7 @@ export function StaffTab({
                 <div className="md:col-span-3 flex items-center justify-end gap-2 pt-4">
                   <button
                     type="button"
-                    disabled={isSelf}
+                    disabled={isSelf || !canManageStaff}
                     onClick={() =>
                       onChange(
                         profiles.map((item) =>
@@ -293,20 +305,23 @@ export function StaffTab({
                       {p.is_active ? 'Active' : 'Suspended'}
                     </Badge>
                   </button>
+                  {canResetPasswords && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setPasswordOpenId(passwordOpenId === p.id ? null : p.id)
+                      }
+                    >
+                      Password
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() =>
-                      setPasswordOpenId(passwordOpenId === p.id ? null : p.id)
-                    }
-                  >
-                    Password
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
+                    disabled={!canManageStaff}
                     onClick={() => handleSaveProfile(p)}
                   >
                     <Save className="h-3.5 w-3.5 text-emerald-400" /> Save
@@ -353,12 +368,14 @@ interface CafeDefaultsTabProps {
   settings: CafeSettings;
   onChange: (next: CafeSettings) => void;
   onNotice: (msg: string, isError?: boolean) => void;
+  canEditPricing: boolean;
 }
 
 export function CafeDefaultsTab({
   settings,
   onChange,
   onNotice,
+  canEditPricing,
 }: CafeDefaultsTabProps) {
   const supabase = createClient();
   const [saving, setSaving] = useState(false);
@@ -379,12 +396,19 @@ export function CafeDefaultsTab({
         whatsapp_cloud_enabled: settings.whatsapp_cloud_enabled,
         gst_number: settings.gst_number?.trim() || null,
         gst_rate: Number(settings.gst_rate) || 0,
-        // Pricing configuration (admin-tweakable hourly rates)
-        single_player_hourly_rate: toRate(settings.single_player_hourly_rate, 99),
-        multiplayer_hourly_rate: toRate(settings.multiplayer_hourly_rate, 90),
-        extra_controller_hourly_rate: toRate(settings.extra_controller_hourly_rate, 90),
-        special_game_hourly_rate: toRate(settings.special_game_hourly_rate, 149),
-        simulator_hourly_rate: toRate(settings.simulator_hourly_rate, 149),
+        // Only the owner changes the hourly rates.
+        ...(canEditPricing
+          ? {
+              single_player_hourly_rate: toRate(settings.single_player_hourly_rate, 99),
+              multiplayer_hourly_rate: toRate(settings.multiplayer_hourly_rate, 90),
+              extra_controller_hourly_rate: toRate(
+                settings.extra_controller_hourly_rate,
+                90
+              ),
+              special_game_hourly_rate: toRate(settings.special_game_hourly_rate, 149),
+              simulator_hourly_rate: toRate(settings.simulator_hourly_rate, 149),
+            }
+          : {}),
         updated_at: new Date().toISOString(),
       })
       .select()
@@ -519,6 +543,7 @@ export function CafeDefaultsTab({
             </div>
           </div>
 
+          {canEditPricing && (
           <div className="mt-4 p-4 border rounded border-zinc-800 bg-[#070709]">
             <h3 className="text-sm font-medium tracking-wider text-zinc-300 mb-3">Hourly Rates Configuration</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -588,6 +613,7 @@ export function CafeDefaultsTab({
               </div>
             </div>
           </div>
+          )}
 
           <Button type="submit" disabled={saving}>
             <Save className="h-4 w-4" /> {saving ? 'Saving...' : 'Save Cafe Settings'}

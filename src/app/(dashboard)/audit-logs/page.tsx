@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { isOwner } from '@/lib/permissions';
+import { canAccessRoute, homeRouteFor } from '@/lib/permissions';
 import { AuditLogViewer } from '@/components/audit/AuditLogViewer';
 import type { AuditLog, Profile } from '@/types/database';
 
@@ -19,7 +19,7 @@ async function AuditLogsContent() {
     .select('*')
     .eq('id', user.id)
     .single<Profile>();
-  if (!isOwner(profile)) redirect('/');
+  if (!canAccessRoute(profile, '/audit-logs')) redirect(homeRouteFor(profile));
 
   const [{ data: logs }, { data: actors }] = await Promise.all([
     supabase
