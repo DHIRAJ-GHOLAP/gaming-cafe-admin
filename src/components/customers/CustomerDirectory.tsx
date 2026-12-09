@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { cn, formatCurrency } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { createClient } from '@/lib/supabase/client';
+import { Receipt, type ReceiptData } from '@/components/floor/Receipt';
 import type { LoyaltyTier } from '@/lib/loyalty';
 import type { SessionStatus } from '@/types/database';
 
@@ -15,6 +16,8 @@ export interface CustomerHistoryEntry {
   status: SessionStatus;
   total: number;
   paid: number;
+  /** Saved bill of a closed session, rebuilt on the server. */
+  receipt: ReceiptData | null;
 }
 
 export interface CustomerRow {
@@ -57,6 +60,7 @@ export function CustomerDirectory({ rows, currencySymbol }: CustomerDirectoryPro
   const supabase = useMemo(() => createClient(), []);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<ReceiptData | null>(null);
 
   async function handleRefund(entry: CustomerHistoryEntry) {
     const amt = window.prompt('Refund amount (0 for none):', '0');
@@ -103,6 +107,7 @@ export function CustomerDirectory({ rows, currencySymbol }: CustomerDirectoryPro
 
   return (
     <div className="space-y-6">
+      {receipt && <Receipt data={receipt} onClose={() => setReceipt(null)} />}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
           <h1 className="text-lg font-medium tracking-tight text-zinc-100">
@@ -228,7 +233,12 @@ export function CustomerDirectory({ rows, currencySymbol }: CustomerDirectoryPro
                         {row.history.map((entry) => (
                           <div
                             key={entry.id}
-                            className="flex flex-wrap items-center justify-between gap-2 border-t border-[#1e1e22] py-1.5 text-[11px]"
+                            onClick={() => entry.receipt && setReceipt(entry.receipt)}
+                            className={cn(
+                              'flex flex-wrap items-center justify-between gap-2 border-t border-[#1e1e22] py-1.5 text-[11px]',
+                              entry.receipt &&
+                                'cursor-pointer hover:bg-[#101013]'
+                            )}
                           >
                             <span className="text-zinc-400">
                               {entry.station}
@@ -252,10 +262,18 @@ export function CustomerDirectory({ rows, currencySymbol }: CustomerDirectoryPro
                                   due
                                 </span>
                               )}
+                              {entry.receipt && (
+                                <span className="text-[10px] text-zinc-500">
+                                  Receipt
+                                </span>
+                              )}
                               {entry.status === 'completed' && (
                                 <button
                                   type="button"
-                                  onClick={() => handleRefund(entry)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRefund(entry);
+                                  }}
                                   className="text-[10px] text-zinc-500 hover:text-rose-300 cursor-pointer"
                                 >
                                   Refund

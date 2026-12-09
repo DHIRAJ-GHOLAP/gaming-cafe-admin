@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 import { buildWhatsAppLink, formatSlotDate, formatSlotTime } from '@/lib/whatsapp';
+import { matchCustomerByPhone } from '@/lib/customers';
 import { Button } from '@/components/ui/button';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import type { Booking, Customer, Station } from '@/types/database';
@@ -64,6 +65,8 @@ export function BookingsManager({
   const [customerNames, setCustomerNames] = useState(
     () => new Map(customers.map((c) => [c.phone, c.name]))
   );
+  // Name filled by the phone lookup, so typing a new phone can replace it.
+  const autoNameRef = useRef('');
 
   const active = useMemo(
     () =>
@@ -497,10 +500,14 @@ export function BookingsManager({
               onChange={(e) => {
                 const next = e.target.value;
                 setPhone(next);
-                const clean = next.replace(/\D/g, '');
-                const known =
-                  clean.length === 10 ? customerNames.get(clean) : null;
-                if (known) setName(known);
+                const known = matchCustomerByPhone(customers, next);
+                if (
+                  known?.name &&
+                  (name.trim() === '' || name === autoNameRef.current)
+                ) {
+                  setName(known.name);
+                  autoNameRef.current = known.name;
+                }
               }}
               className="font-mono tabular-nums"
               required

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
 import {
@@ -11,6 +11,7 @@ import {
 } from '@/lib/billing';
 import { validateDiscountForStaff } from '@/lib/permissions';
 import { tierRankLabel } from '@/lib/loyalty';
+import { matchCustomerByPhone } from '@/lib/customers';
 import {
   enqueue,
   isNetworkError,
@@ -102,6 +103,8 @@ export function SessionDrawer({
   const [pads, setPads] = useState(0);
   const [playType, setPlayType] = useState<'single' | 'multi'>('single');
   const [lookupVisits, setLookupVisits] = useState<number | null>(null);
+  // Name filled by the phone lookup, so typing a new phone can replace it.
+  const autoNameRef = useRef('');
 
   // Rows added or removed from this drawer render immediately, so the bill never
   // lags behind a write while the parent's realtime refresh is in flight.
@@ -738,15 +741,19 @@ export function SessionDrawer({
   const extraControllerRate = resolvePricingSettings(settings).extra_controller_hourly_rate;
   const canBillControllers = extraControllerRate > 0;
 
-  const customersByPhone = useMemo(
-    () => new Map(customers.map((c) => [c.phone, c])),
-    [customers]
+  // A full phone number wins. A partly typed number (2+ digits) matches when
+  // only one customer starts with those digits.
+  const matchedCustomer = useMemo(
+    () => matchCustomerByPhone(customers, phone),
+    [customers, phone]
   );
+  const typedDigits = phone.replace(/\D/g, '');
+  const resolvedPhone =
+    matchedCustomer?.phone ?? (typedDigits.length === 10 ? typedDigits : '');
 
-  // When a known 10-digit phone is typed, show that customer's visit history.
+  // Show the visit history of the matched customer.
   useEffect(() => {
-    const clean = phone.replace(/\D/g, '');
-    if (clean.length !== 10) {
+    if (!resolvedPhone) {
       setLookupVisits(null);
       return;
     }
@@ -754,7 +761,7 @@ export function SessionDrawer({
     supabase
       .from('sessions')
       .select('id', { count: 'exact', head: true })
-      .eq('customer_phone', clean)
+      .eq('customer_phone', resolvedPhone)
       .eq('status', 'completed')
       .then(({ count }) => {
         if (!cancelled) setLookupVisits(count ?? 0);
@@ -762,7 +769,7 @@ export function SessionDrawer({
     return () => {
       cancelled = true;
     };
-  }, [phone, supabase]);
+  }, [resolvedPhone, supabase]);
 
   return (
     <>
@@ -813,10 +820,14 @@ export function SessionDrawer({
                   onChange={(e) => {
                     const next = e.target.value;
                     setPhone(next);
-                    const clean = next.replace(/\D/g, '');
-                    const known =
-                      clean.length === 10 ? customersByPhone.get(clean) : undefined;
-                    if (known?.name) setName(known.name);
+                    const known = matchCustomerByPhone(customers, next);
+                    if (
+                      known?.name &&
+                      (name.trim() === '' || name === autoNameRef.current)
+                    ) {
+                      setName(known.name);
+                      autoNameRef.current = known.name;
+                    }
                   }}
                   className="font-mono tabular-nums"
                   required
@@ -832,6 +843,12 @@ export function SessionDrawer({
                 />
               </div>
             </div>
+
+            {matchedCustomer?.name && lookupVisits === null && (
+              <p className="text-[11px] text-zinc-400">
+                Known customer · {matchedCustomer.name}
+              </p>
+            )}
 
             {lookupVisits !== null && lookupVisits > 0 && (
               <p className="text-[11px] text-emerald-300">

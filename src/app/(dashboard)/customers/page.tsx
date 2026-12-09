@@ -7,10 +7,14 @@ import {
   type CustomerRow,
 } from '@/components/customers/CustomerDirectory';
 import { getLoyaltyTier } from '@/lib/loyalty';
+import { computeSessionBill } from '@/lib/billing';
+import type { ReceiptData } from '@/components/floor/Receipt';
 import type {
   CafeSettings,
   Customer,
+  GameCatalogItem,
   Session,
+  SessionFoodOrder,
   Station,
 } from '@/types/database';
 
@@ -39,19 +43,104 @@ async function CustomersContent() {
     redirect('/login');
   }
 
-  const [{ data: customers }, { data: sessions }, { data: stations }, { data: settings }] =
-    await Promise.all([
-      supabase.from('customers').select('*').returns<Customer[]>(),
-      supabase.from('sessions').select('*').returns<Session[]>(),
-      supabase.from('stations').select('*').returns<Station[]>(),
-      supabase
-        .from('cafe_settings')
-        .select('currency_symbol')
-        .eq('id', 1)
-        .single<Pick<CafeSettings, 'currency_symbol'>>(),
-    ]);
+  const [
+    { data: customers },
+    { data: sessions },
+    { data: stations },
+    { data: settings },
+    { data: foodOrders },
+    { data: games },
+    { data: profiles },
+  ] = await Promise.all([
+    supabase.from('customers').select('*').returns<Customer[]>(),
+    supabase.from('sessions').select('*').returns<Session[]>(),
+    supabase.from('stations').select('*').returns<Station[]>(),
+    supabase
+      .from('cafe_settings')
+      .select('*')
+      .eq('id', 1)
+      .single<CafeSettings>(),
+    supabase
+      .from('session_food_orders')
+      .select('*')
+      .returns<SessionFoodOrder[]>(),
+    supabase.from('games_catalog').select('*').returns<GameCatalogItem[]>(),
+    supabase
+      .from('profiles')
+      .select('id, full_name')
+      .returns<{ id: string; full_name: string }[]>(),
+  ]);
 
-  const stationNames = new Map((stations ?? []).map((s) => [s.id, s.name]));
+  const stationById = new Map((stations ?? []).map((s) => [s.id, s]));
+  const gameTitles = new Map((games ?? []).map((g) => [g.id, g.title]));
+  const staffNames = new Map((profiles ?? []).map((p) => [p.id, p.full_name]));
+  const foodBySession = new Map<string, SessionFoodOrder[]>();
+  for (const order of foodOrders ?? []) {
+    const list = foodBySession.get(order.session_id) ?? [];
+    list.push(order);
+    foodBySession.set(order.session_id, list);
+  }
+
+  const currencySymbol = settings?.currency_symbol ?? '₹';
+
+  // Rebuild the receipt of a closed session from the saved rows, so staff can
+  // open it again later from the customer page.
+  function buildReceipt(session: Session, customerName: string | null): ReceiptData {
+    const station = stationById.get(session.station_id);
+    const elapsedSeconds = sessionSeconds(session);
+    const hourlyRate = Number(session.hourly_rate_snapshot) || 0;
+    const foodSubtotal = Number(session.food_subtotal) || 0;
+    const discountValue = Number(session.discount_value) || 0;
+    const bill = computeSessionBill({
+      elapsedSeconds,
+      hourlyRate,
+      extraControllers: session.extra_controllers,
+      extraControllerRate: Number(session.extra_controller_rate_snapshot) || 0,
+      foodSubtotal,
+      discountType: session.discount_type,
+      discountValue,
+    });
+    const amountPaid = Number(session.amount_paid) || 0;
+
+    return {
+      sessionId: session.id,
+      customerPhone: session.customer_phone,
+      cafeName: settings?.cafe_name ?? 'Multiverse',
+      stationName: station?.name ?? 'Station',
+      slotNumber: station?.slot_number ?? 0,
+      customerName,
+      games: (session.game_ids ?? [])
+        .map((id) => gameTitles.get(id))
+        .filter((title): title is string => Boolean(title)),
+      startedAt: session.started_at,
+      endedAt: session.actual_end_at ?? session.started_at,
+      durationSeconds: elapsedSeconds,
+      hourlyRate,
+      gamingCharge: bill.gamingCharge,
+      controllerCharge: bill.controllerCharge,
+      extraControllers: session.extra_controllers,
+      extraControllerRate: Number(session.extra_controller_rate_snapshot) || 0,
+      foodItems: (foodBySession.get(session.id) ?? []).map((order) => ({
+        name: order.item_name_snapshot,
+        qty: order.qty,
+        price: Number(order.unit_price_snapshot) || 0,
+      })),
+      foodSubtotal,
+      discountType: session.discount_type,
+      discountValue,
+      discountReason: session.discount_reason,
+      grossTotal: bill.grossTotal,
+      netPayable: Number(session.final_total) || bill.netPayable,
+      amountPaid,
+      paymentMode:
+        session.payment_splits?.[0]?.mode ?? (amountPaid > 0 ? 'cash' : 'due'),
+      closedBy: (session.closed_by && staffNames.get(session.closed_by)) || 'Staff',
+      currencySymbol,
+      gstNumber: settings?.gst_number ?? null,
+      gstRate: Number(settings?.gst_rate) || 0,
+    };
+  }
+
   const sessionsByPhone = new Map<string, Session[]>();
 
   for (const session of sessions ?? []) {
@@ -86,12 +175,13 @@ async function CustomersContent() {
       lastVisitAt: history[0]?.started_at ?? null,
       history: history.slice(0, 20).map((s) => ({
         id: s.id,
-        station: stationNames.get(s.station_id) ?? 'Station',
+        station: stationById.get(s.station_id)?.name ?? 'Station',
         startedAt: s.started_at,
         endedAt: s.actual_end_at,
         status: s.status,
         total: Number(s.final_total || 0),
         paid: Number(s.amount_paid || 0),
+        receipt: s.status === 'completed' ? buildReceipt(s, customer.name) : null,
       })),
     };
   });
@@ -100,12 +190,7 @@ async function CustomersContent() {
     (b.lastVisitAt ?? '').localeCompare(a.lastVisitAt ?? '')
   );
 
-  return (
-    <CustomerDirectory
-      rows={rows}
-      currencySymbol={settings?.currency_symbol ?? '₹'}
-    />
-  );
+  return <CustomerDirectory rows={rows} currencySymbol={currencySymbol} />;
 }
 
 export default function CustomersPage() {
