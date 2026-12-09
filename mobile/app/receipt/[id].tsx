@@ -12,9 +12,11 @@ export default function ReceiptScreen() {
 
   useEffect(() => {
     if (!id) return;
-    const s = getSessionById(String(id));
-    setSession(s);
-    setOrders(listFoodOrders(String(id)));
+    (async () => {
+      const s = await getSessionById(String(id));
+      setSession(s);
+      setOrders(await listFoodOrders(String(id)));
+    })();
   }, [id]);
 
   if (!session) {
@@ -46,12 +48,8 @@ export default function ReceiptScreen() {
         <Text style={{ color: "#94a3b8" }}>Controllers: {formatMoney(charges.controllers)}</Text>
         <Text style={{ color: "#94a3b8" }}>Food: {formatMoney(charges.food)}</Text>
         <Text style={{ color: "#94a3b8" }}>Discount: -{formatMoney(charges.discount)}</Text>
-        <Text style={{ color: "#f1f5f9", fontWeight: "700", marginTop: 6 }}>
-          Total: {formatMoney(charges.net)}
-        </Text>
-        <Text style={{ color: "#94a3b8", fontSize: 12, marginTop: 4 }}>
-          Duration: {formatDuration(charges.hours * 3600)}
-        </Text>
+        <Text style={{ color: "#f1f5f9", fontWeight: "700", marginTop: 6 }}>Total: {formatMoney(charges.net)}</Text>
+        <Text style={{ color: "#94a3b8", fontSize: 12, marginTop: 4 }}>Duration: {formatDuration(charges.hours * 3600)}</Text>
       </View>
 
       {orders.length ? (
@@ -59,9 +57,7 @@ export default function ReceiptScreen() {
           <Text style={{ color: "#f1f5f9", fontWeight: "600", marginBottom: 6 }}>Food items</Text>
           {orders.map((o) => (
             <View key={o.id} style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}>
-              <Text style={{ color: "#94a3b8" }}>
-                {o.item_name_snapshot} x{o.qty}
-              </Text>
+              <Text style={{ color: "#94a3b8" }}>{o.item_name_snapshot} x{o.qty}</Text>
               <Text style={{ color: "#f1f5f9" }}>{formatMoney(o.line_total)}</Text>
             </View>
           ))}
