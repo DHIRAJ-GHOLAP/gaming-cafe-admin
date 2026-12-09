@@ -5,7 +5,7 @@ import { z } from "zod";
 import { currentMode, getSessionContext, listSessions } from "@/lib/data";
 import { demoDb, demoId } from "@/lib/demo/store";
 import { supabaseServer } from "@/lib/supabase/server";
-import { computeCharges } from "@/lib/billing";
+import { computeCharges, formatMoney, parseTs } from "@/lib/billing";
 import type { Session } from "@/types/database";
 
 export interface ActionState {
@@ -40,6 +40,7 @@ export async function startSession(
   const phone = String(formData.get("customer_phone") ?? "").trim();
   const name = String(formData.get("customer_name") ?? "").trim();
   const extraControllers = Number(formData.get("extra_controllers") ?? 0) || 0;
+  const playerCount = Math.max(1, Number(formData.get("player_count") ?? 1) || 1);
   const expectedMinutesRaw = String(formData.get("expected_minutes") ?? "").trim();
   const gameIds = formData.getAll("game_ids").map(String).filter(Boolean);
   const notes = String(formData.get("notes") ?? "").trim();
@@ -60,6 +61,11 @@ export async function startSession(
     if (!station) return { error: "Station not found." };
     const live = db.sessions.find((s) => s.station_id === stationId && (s.status === "active" || s.status === "paused"));
     if (live) return { error: "This station already has a live session." };
+    const selectedGames = db.games.filter((g) => gameIds.includes(g.id));
+    const specialRates = selectedGames
+      .map((g) => g.special_rate)
+      .filter((r): r is number => r != null);
+    const gameRateSnapshot = specialRates.length ? Math.max(...specialRates) : null;
     const expectedEnd =
       expectedMinutesRaw && Number(expectedMinutesRaw) > 0
         ? new Date(Date.now() + Number(expectedMinutesRaw) * 60_000).toISOString()
@@ -76,8 +82,11 @@ export async function startSession(
       total_paused_seconds: 0,
       status: "active",
       hourly_rate_snapshot: station.hourly_rate,
+      multiplayer_rate_snapshot: station.multiplayer_rate,
       extra_controllers: extraControllers,
       extra_controller_rate_snapshot: station.extra_controller_rate,
+      player_count: playerCount,
+      game_rate_snapshot: gameRateSnapshot,
       game_ids: gameIds,
       discount_type: "flat",
       discount_value: 0,
@@ -99,10 +108,21 @@ export async function startSession(
     await supabase.from("customers").upsert({ phone, name: name || null }, { onConflict: "phone" });
     const { data: station } = await supabase
       .from("stations")
-      .select("hourly_rate, extra_controller_rate")
+      .select("hourly_rate, multiplayer_rate, extra_controller_rate")
       .eq("id", stationId)
-      .maybeSingle<{ hourly_rate: number; extra_controller_rate: number }>();
+      .maybeSingle<{ hourly_rate: number; multiplayer_rate: number; extra_controller_rate: number }>();
     if (!station) return { error: "Station not found." };
+    let gameRateSnapshot: number | null = null;
+    if (gameIds.length) {
+      const { data: gameRows } = await supabase
+        .from("games_catalog")
+        .select("special_rate")
+        .in("id", gameIds);
+      const rates = (gameRows ?? [])
+        .map((g: { special_rate: number | null }) => g.special_rate)
+        .filter((r): r is number => r != null);
+      gameRateSnapshot = rates.length ? Math.max(...rates) : null;
+    }
     const expectedEnd =
       expectedMinutesRaw && Number(expectedMinutesRaw) > 0
         ? new Date(Date.now() + Number(expectedMinutesRaw) * 60_000).toISOString()
@@ -114,8 +134,11 @@ export async function startSession(
       started_at: NOW(),
       expected_end_at: expectedEnd,
       hourly_rate_snapshot: station.hourly_rate,
+      multiplayer_rate_snapshot: station.multiplayer_rate,
       extra_controllers: extraControllers,
       extra_controller_rate_snapshot: station.extra_controller_rate,
+      player_count: playerCount,
+      game_rate_snapshot: gameRateSnapshot,
       game_ids: gameIds,
       notes: notes || null,
       created_by: ctx.profile.id,
@@ -229,6 +252,68 @@ export async function closeSession(
   revalidatePath("/sessions");
   revalidatePath("/customers");
   return { ok: groupMembers.length ? `Group of ${groupMembers.length} sessions closed.` : "Session closed." };
+}
+
+export async function extendSession(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { ctx, error } = await guardStaff();
+  if (!ctx) return { error };
+
+  const sessionId = String(formData.get("session_id") ?? "");
+  const extraMinutes = Number(formData.get("extra_minutes") ?? 0) || 0;
+  if (!sessionId) return { error: "Session is required." };
+  if (extraMinutes <= 0) return { error: "Enter minutes to extend." };
+
+  const session = await (async () => {
+    if (currentMode() === "demo") return demoDb().sessions.find((s) => s.id === sessionId) ?? null;
+    const supabase = await supabaseServer();
+    const { data } = await supabase.from("sessions").select("*").eq("id", sessionId).maybeSingle<Session>();
+    return data ?? null;
+  })();
+  if (!session) return { error: "Session not found." };
+  if (session.status === "completed" || session.status === "cancelled") {
+    return { error: "Session is already closed." };
+  }
+
+  const now = Date.now();
+  const base = parseTs(session.expected_end_at) ?? now;
+  const newEnd = new Date(Math.max(base, now) + extraMinutes * 60_000).toISOString();
+
+  // Extension billing: multiplayer sessions charge the multiplayer rate per player.
+  const playerCount = Math.max(1, Number(session.player_count ?? 1) || 1);
+  const multiplayerRate = Number(session.multiplayer_rate_snapshot ?? session.hourly_rate_snapshot ?? 0);
+  const extensionSeconds = extraMinutes * 60;
+  const extensionCost =
+    playerCount > 1
+      ? extensionSeconds / 3600 * multiplayerRate * playerCount
+      : extensionSeconds / 3600 * multiplayerRate;
+
+  if (currentMode() === "demo") {
+    const row = demoDb().sessions.find((s) => s.id === sessionId);
+    if (row) {
+      row.expected_end_at = newEnd;
+      row.gaming_subtotal = Math.round((Number(row.gaming_subtotal ?? 0) + extensionCost) * 100) / 100;
+      row.final_total = Math.round((Number(row.final_total ?? 0) + extensionCost) * 100) / 100;
+    }
+  } else {
+    const supabase = await supabaseServer();
+    const extensionAmount = Math.round(extensionCost * 100) / 100;
+    const { error: dbError } = await supabase
+      .from("sessions")
+      .update({
+        expected_end_at: newEnd,
+        gaming_subtotal: (Number(session.gaming_subtotal ?? 0) + extensionAmount).toString(),
+        final_total: (Number(session.final_total ?? 0) + extensionAmount).toString(),
+      })
+      .eq("id", sessionId);
+    if (dbError) return { error: dbErrorMessage(dbError.message) };
+  }
+
+  revalidatePath("/");
+  revalidatePath("/sessions");
+  return { ok: `Extended by ${extraMinutes} minutes. Extension cost ${formatMoney(extensionCost, "₹").replace("₹", "")}₹.` };
 }
 
 export async function addFood(

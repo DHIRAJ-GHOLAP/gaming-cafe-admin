@@ -126,6 +126,9 @@ function StaffDialog({ member, onClose }: { member: Profile; onClose: () => void
               defaultValue={member.max_discount_percent}
             />
           </Field>
+        <Field label="New password" hint="Leave blank to keep current. Minimum 8 characters.">
+          <Input name="new_password" type="password" minLength={8} placeholder="••••••••" />
+        </Field>
         </div>
 
         <div className="space-y-2">

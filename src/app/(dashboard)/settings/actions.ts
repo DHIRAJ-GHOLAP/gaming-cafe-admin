@@ -151,6 +151,7 @@ const stationSchema = z.object({
   category: z.enum(["driving_sim", "ps5", "rc_zone", "other"]),
   floor_zone: z.enum(["left", "center", "right", "front"]),
   hourly_rate: z.coerce.number().min(0, "Rate cannot be negative.").max(100_000),
+  multiplayer_rate: z.coerce.number().min(0, "Rate cannot be negative.").max(100_000),
   extra_controller_rate: z.coerce.number().min(0, "Rate cannot be negative.").max(100_000),
 });
 
@@ -168,6 +169,7 @@ export async function saveStation(
     category: formData.get("category"),
     floor_zone: formData.get("floor_zone"),
     hourly_rate: formData.get("hourly_rate"),
+    multiplayer_rate: formData.get("multiplayer_rate"),
     extra_controller_rate: formData.get("extra_controller_rate"),
   });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
@@ -190,6 +192,7 @@ export async function saveStation(
         category: input.category,
         floor_zone: input.floor_zone,
         hourly_rate: input.hourly_rate,
+        multiplayer_rate: input.multiplayer_rate,
         extra_controller_rate: input.extra_controller_rate,
       });
       await writeAudit({
@@ -210,6 +213,7 @@ export async function saveStation(
         floor_zone: input.floor_zone,
         grid_order: order,
         hourly_rate: input.hourly_rate,
+        multiplayer_rate: input.multiplayer_rate,
         extra_controller_rate: input.extra_controller_rate,
         is_active: true,
         created_at: NOW(),
@@ -236,6 +240,7 @@ export async function saveStation(
         category: input.category,
         floor_zone: input.floor_zone,
         hourly_rate: input.hourly_rate,
+        multiplayer_rate: input.multiplayer_rate,
         extra_controller_rate: input.extra_controller_rate,
       })
       .eq("id", input.id);
@@ -255,6 +260,7 @@ export async function saveStation(
       hourly_rate: input.hourly_rate,
       extra_controller_rate: input.extra_controller_rate,
       grid_order: (maxRow?.grid_order ?? 0) + 1,
+      multiplayer_rate: input.multiplayer_rate,
     });
     if (dbError) return { error: dbErrorMessage(dbError.message) };
   }
@@ -351,6 +357,12 @@ export async function createGame(_prev: ActionState, formData: FormData): Promis
   const { ctx, error } = await guardOwner();
   if (!ctx) return { error };
 
+  const rawSpecial = String(formData.get("special_rate") ?? "").trim();
+  const specialRate = rawSpecial === "" ? null : Number(rawSpecial);
+  if (specialRate !== null && (!Number.isFinite(specialRate) || specialRate < 0)) {
+    return { error: "Special rate must be a number of 0 or more (blank = none)." };
+  }
+
   const parsed = z
     .object({
       title: z.string().trim().min(1, "Game title is required.").max(80),
@@ -371,11 +383,14 @@ export async function createGame(_prev: ActionState, formData: FormData): Promis
       id: demoId("gm"),
       title: parsed.data.title,
       platform: parsed.data.platform,
+      special_rate: specialRate,
       is_active: true,
     });
   } else {
     const supabase = await supabaseServer();
-    const { error: dbError } = await supabase.from("games_catalog").insert(parsed.data);
+    const { error: dbError } = await supabase
+      .from("games_catalog")
+      .insert({ ...parsed.data, special_rate: specialRate });
     if (dbError) return { error: dbErrorMessage(dbError.message) };
   }
 
@@ -412,6 +427,34 @@ export async function setGameActive(formData: FormData): Promise<void> {
     table: "games_catalog",
     entityId: id,
     newValue: { is_active: active },
+  });
+  revalidateAll();
+}
+
+export async function setGameSpecialRate(formData: FormData): Promise<void> {
+  const { ctx } = await guardOwner();
+  if (!ctx) return;
+  const id = String(formData.get("id") ?? "");
+  const raw = String(formData.get("special_rate") ?? "").trim();
+  const rate = raw === "" ? null : Number(raw);
+  if (!id) return;
+  if (rate !== null && (!Number.isFinite(rate) || rate < 0)) return;
+
+  if (currentMode() === "demo") {
+    const game = demoDb().games.find((g) => g.id === id);
+    if (!game) return;
+    game.special_rate = rate;
+  } else {
+    const supabase = await supabaseServer();
+    const { error } = await supabase.from("games_catalog").update({ special_rate: rate }).eq("id", id);
+    if (error) return;
+  }
+  await writeAudit({
+    actorId: ctx.profile.id,
+    action: "game.special_rate",
+    table: "games_catalog",
+    entityId: id,
+    newValue: { special_rate: rate },
   });
   revalidateAll();
 }
@@ -548,6 +591,44 @@ export async function setMenuItemActive(formData: FormData): Promise<void> {
   revalidateAll();
 }
 
+/* ----------------------------- change own password -------------------------- */
+
+export async function changeOwnPassword(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { error: "Not signed in." };
+  if (!ctx.profile.is_active) return { error: "This account is deactivated." };
+
+  const current = String(formData.get("current_password") ?? "");
+  const next = String(formData.get("new_password") ?? "");
+  const confirm = String(formData.get("confirm_password") ?? "");
+  if (next.length < 8) return { error: "New password needs 8+ characters." };
+  if (next !== confirm) return { error: "Passwords do not match." };
+
+  if (currentMode() === "demo") {
+    return { ok: "Password updated (demo mode has no auth)." };
+  }
+
+  const supabase = await supabaseServer();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user?.email) return { error: "Could not verify your account." };
+
+  // verify current password by signing in
+  const { error: signInError } = await supabase.auth.signInWithPassword({
+    email: user.email,
+    password: current,
+  });
+  if (signInError) return { error: "Current password is incorrect." };
+
+  const { error: updateError } = await supabase.auth.updateUser({ password: next });
+  if (updateError) return { error: updateError.message };
+  return { ok: "Password updated." };
+}
+
 /* ---------------------------------- staff --------------------------------- */
 
 export async function updateStaff(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -562,6 +643,7 @@ export async function updateStaff(_prev: ActionState, formData: FormData): Promi
       max_discount_percent: z.coerce.number().min(0).max(100),
       can_apply_discount: z.boolean(),
       is_active: z.boolean(),
+      new_password: z.string().optional(),
     })
     .safeParse({
       id: formData.get("id"),
@@ -570,9 +652,14 @@ export async function updateStaff(_prev: ActionState, formData: FormData): Promi
       max_discount_percent: formData.get("max_discount_percent") ?? 0,
       can_apply_discount: formData.get("can_apply_discount") === "on",
       is_active: formData.get("is_active") === "on",
+      new_password: (formData.get("new_password") as string) || undefined,
     });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const input = parsed.data;
+
+  if (input.new_password && input.new_password.length < 8) {
+    return { error: "New password needs 8+ characters." };
+  }
 
   if (input.id === ctx.profile.id) {
     if (input.role !== "owner") return { error: "You cannot remove your own owner role." };
@@ -592,11 +679,11 @@ export async function updateStaff(_prev: ActionState, formData: FormData): Promi
     });
     await writeAudit({
       actorId: ctx.profile.id,
-      action: "staff.update",
+      action: input.new_password ? "staff.password_change" : "staff.update",
       table: "profiles",
       entityId: profile.id,
       oldValue: old,
-      newValue: input,
+      newValue: { ...input, new_password: input.new_password ? "***" : undefined },
     });
   } else {
     const supabase = await supabaseServer();
@@ -611,12 +698,22 @@ export async function updateStaff(_prev: ActionState, formData: FormData): Promi
       })
       .eq("id", input.id);
     if (dbError) return { error: dbErrorMessage(dbError.message) };
+    if (input.new_password) {
+      const admin = supabaseAdmin();
+      if (!admin) {
+        return { error: "SUPABASE_SERVICE_ROLE_KEY is not set; cannot change password." };
+      }
+      const { error: pwError } = await admin.auth.admin.updateUserById(input.id, {
+        password: input.new_password,
+      });
+      if (pwError) return { error: pwError.message };
+    }
     await writeAudit({
       actorId: ctx.profile.id,
       action: "staff.update",
       table: "profiles",
       entityId: input.id,
-      newValue: input,
+      newValue: { ...input, new_password: input.new_password ? "***" : undefined },
     });
   }
 

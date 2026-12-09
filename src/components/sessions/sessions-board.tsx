@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { Plus, Receipt, X, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatMoney, formatDuration, computeCharges, parseTs } from "@/lib/billing";
-import { startSession, closeSession, addFood } from "@/app/(dashboard)/sessions/actions";
-import type { CafeSettings, Game, MenuItem, Session, Station, Profile } from "@/types/database";
+import { startSession, closeSession, addFood, extendSession } from "@/app/(dashboard)/sessions/actions";
+import type { CafeSettings, Customer, Game, MenuItem, Session, Station, Profile } from "@/types/database";
 
 const GROUP_WINDOW_MS = 3 * 60 * 1000;
 
@@ -16,6 +16,7 @@ export function SessionsBoard({
   sessions,
   games,
   menu,
+  customers = [],
   demo,
   profile,
 }: {
@@ -24,13 +25,18 @@ export function SessionsBoard({
   sessions: Session[];
   games: Game[];
   menu: MenuItem[];
+  customers?: Customer[];
   demo: boolean;
   profile: Profile;
 }) {
   const router = useRouter();
   const symbol = settings.currency_symbol || "₹";
   const [startOpen, setStartOpen] = useState(false);
+  const [startPhone, setStartPhone] = useState("");
+  const [startName, setStartName] = useState("");
+  const [customerHint, setCustomerHint] = useState<string | null>(null);
   const [closing, setClosing] = useState<Session | null>(null);
+  const [extending, setExtending] = useState<Session | null>(null);
   const [pending, startTransition] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -41,6 +47,17 @@ export function SessionsBoard({
   const gameTitle = useMemo(() => new Map(games.map((g) => [g.id, g.title])), [games]);
 
   const emptyStations = stations.filter((st) => !active.some((s) => s.station_id === st.id));
+
+  const fetchCustomerByPhone = (phone: string) => {
+    const c = customers.find((x) => x.phone === phone.trim());
+    if (c) {
+      if (!startName.trim()) setStartName(c.name ?? "");
+      const visits = sessions.filter((s) => s.customer_phone === phone.trim()).length;
+      setCustomerHint(`Existing customer${visits ? ` · ${visits} visit${visits === 1 ? "" : "s"}` : ""}`);
+    } else {
+      setCustomerHint(null);
+    }
+  };
 
   // group candidates for a session being closed
   const groupCandidates = (s: Session) =>
@@ -60,6 +77,8 @@ export function SessionsBoard({
       else {
         setMsg(res?.ok ?? "Started");
         setStartOpen(false);
+        setStartPhone("");
+        setStartName("");
         router.refresh();
       }
     });
@@ -86,7 +105,7 @@ export function SessionsBoard({
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold tracking-tight">Sessions & Billing</h2>
         <button
-          onClick={() => setStartOpen(true)}
+          onClick={() => { setStartPhone(""); setStartName(""); setCustomerHint(null); setStartOpen(true); }}
           className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/20 px-3 py-1.5 text-sm text-emerald-300 hover:bg-emerald-500/30"
         >
           <Plus className="h-4 w-4" /> Start session
@@ -115,12 +134,19 @@ export function SessionsBoard({
                 </p>
                 <p className="mt-2 num text-2xl font-semibold">{formatMoney(charges.net, symbol)}</p>
                 <p className="text-[10px] text-zinc-500">running bill</p>
+                <p className="mt-1 text-[10px] text-zinc-500">{s.player_count ?? 1} player(s)</p>
                 <div className="mt-3 flex gap-2">
                   <button
                     onClick={() => setClosing(s)}
                     className="rounded-md border border-rose-500/40 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/10"
                   >
                     Close / Pay
+                  </button>
+                  <button
+                    onClick={() => setExtending(s)}
+                    className="rounded-md border border-sky-500/40 px-2.5 py-1 text-xs text-sky-300 hover:bg-sky-500/10"
+                  >
+                    Extend
                   </button>
                   <a
                     href={`/receipt/${s.id}`}
@@ -215,11 +241,26 @@ export function SessionsBoard({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-zinc-400">Customer phone</label>
-                  <input name="customer_phone" required className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" />
+                  <input
+                    name="customer_phone"
+                    required
+                    value={startPhone}
+                    onChange={(e) => setStartPhone(e.target.value)}
+                    onBlur={() => fetchCustomerByPhone(startPhone)}
+                    className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+                  />
+                  {customerHint ? (
+                    <p className="mt-1 text-[10px] text-emerald-300">{customerHint}</p>
+                  ) : null}
                 </div>
                 <div>
                   <label className="text-xs text-zinc-400">Customer name</label>
-                  <input name="customer_name" className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" />
+                  <input
+                    name="customer_name"
+                    value={startName}
+                    onChange={(e) => setStartName(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+                  />
                 </div>
               </div>
               <div>
@@ -233,7 +274,16 @@ export function SessionsBoard({
                   ))}
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs text-zinc-400">Players</label>
+                  <select name="player_count" defaultValue="1" className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm">
+                    <option value="1">1 (single)</option>
+                    <option value="2">2</option>
+                    <option value="3">3</option>
+                    <option value="4">4</option>
+                  </select>
+                </div>
                 <div>
                   <label className="text-xs text-zinc-400">Extra controllers</label>
                   <input name="extra_controllers" type="number" min={0} defaultValue={0} className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" />
@@ -261,6 +311,29 @@ export function SessionsBoard({
       ) : null}
 
       {/* Close modal */}
+      {extending ? (
+        <ExtendModal
+          session={extending}
+          pending={pending}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!extending) return;
+            const fd = new FormData(e.currentTarget);
+            fd.set("session_id", extending.id);
+            startTransition(async () => {
+              const res = await extendSession({} as never, fd);
+              if (res?.error) setMsg(res.error);
+              else {
+                setMsg(res?.ok ?? "Extended");
+                setExtending(null);
+                router.refresh();
+              }
+            });
+          }}
+          onCancel={() => setExtending(null)}
+        />
+      ) : null}
+
       {closing ? (
         <CloseModal
           session={closing}
@@ -272,6 +345,46 @@ export function SessionsBoard({
           onCancel={() => setClosing(null)}
         />
       ) : null}
+    </div>
+  );
+}
+
+function ExtendModal({
+  session,
+  pending,
+  onSubmit,
+  onCancel,
+}: {
+  session: Session;
+  pending: boolean;
+  onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div className="w-full max-w-sm rounded-lg border border-border bg-card p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Extend session</h3>
+          <button onClick={onCancel} className="text-zinc-500 hover:text-white">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <form onSubmit={onSubmit} className="space-y-3">
+          <input type="hidden" name="session_id" value={session.id} />
+          <div>
+            <label className="text-xs text-zinc-400">Extra minutes</label>
+            <input name="extra_minutes" type="number" min={1} defaultValue={30} className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={onCancel} className="rounded-md border border-border px-3 py-1.5 text-xs">
+              Cancel
+            </button>
+            <button type="submit" disabled={pending} className="rounded-md bg-sky-500/20 px-3 py-1.5 text-xs text-sky-300 hover:bg-sky-500/30 disabled:opacity-50">
+              {pending ? "Extending…" : "Extend"}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

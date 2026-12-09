@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { LogOut, Radio } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
+import { KeyRound, LogOut, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { signOut } from "@/app/(auth)/login/actions";
+import { changeOwnPassword } from "@/app/(dashboard)/settings/actions";
 import type { Profile } from "@/types/database";
 
 export function TopBar({
@@ -17,6 +18,9 @@ export function TopBar({
 }) {
   const [clock, setClock] = useState<string>("");
   const [date, setDate] = useState<string>("");
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const [pwMsg, setPwMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const render = () => {
@@ -72,11 +76,59 @@ export function TopBar({
             </p>
           </div>
         </div>
+        <Button variant="ghost" size="icon" aria-label="Change password" title="Change password" onClick={() => { setPwMsg(null); setPwOpen(true); }}>
+          <KeyRound />
+        </Button>
         <form action={signOut}>
           <Button type="submit" variant="ghost" size="icon" aria-label="Sign out" title="Sign out">
             <LogOut />
           </Button>
         </form>
+
+        {pwOpen ? (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div className="w-full max-w-sm rounded-lg border border-border bg-card p-5">
+              <h3 className="mb-3 text-sm font-semibold">Change password</h3>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  startTransition(async () => {
+                    const res = await changeOwnPassword({} as never, fd);
+                    if (res?.error) setPwMsg(res.error);
+                    else {
+                      setPwMsg(res?.ok ?? "Updated");
+                      setTimeout(() => setPwOpen(false), 800);
+                    }
+                  });
+                }}
+                className="space-y-3"
+              >
+                <div>
+                  <label className="text-xs text-zinc-400">Current password</label>
+                  <input name="current_password" type="password" required className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs text-zinc-400">New password</label>
+                  <input name="new_password" type="password" minLength={8} required className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs text-zinc-400">Confirm new password</label>
+                  <input name="confirm_password" type="password" minLength={8} required className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" />
+                </div>
+                {pwMsg ? <p className="text-xs text-zinc-400">{pwMsg}</p> : null}
+                <div className="flex justify-end gap-2 pt-2">
+                  <button type="button" onClick={() => setPwOpen(false)} className="rounded-md border border-border px-3 py-1.5 text-xs">
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={pending} className="rounded-md bg-emerald-500/20 px-3 py-1.5 text-xs text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50">
+                    {pending ? "Updating…" : "Update"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        ) : null}
       </div>
     </header>
   );

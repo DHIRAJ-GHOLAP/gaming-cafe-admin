@@ -52,6 +52,7 @@ export interface Station {
   floor_zone: FloorZone;
   grid_order: number;
   hourly_rate: number;
+  multiplayer_rate: number;
   extra_controller_rate: number;
   is_active: boolean;
   created_at: string;
@@ -61,6 +62,7 @@ export interface Game {
   id: string;
   title: string;
   platform: string;
+  special_rate: number | null;
   is_active: boolean;
 }
 
@@ -92,8 +94,11 @@ export interface Session {
   total_paused_seconds: number;
   status: SessionStatus;
   hourly_rate_snapshot: number;
+  multiplayer_rate_snapshot: number;
   extra_controllers: number;
   extra_controller_rate_snapshot: number;
+  player_count: number;
+  game_rate_snapshot: number | null;
   game_ids: string[];
   discount_type: DiscountType;
   discount_value: number;

@@ -73,7 +73,16 @@ export function computeCharges(session: Session, nowMs: number): ChargeBreakdown
       : billableSeconds(session, nowMs);
   const hours = seconds / 3600;
 
-  const gaming = round2(hours * Number(session.hourly_rate_snapshot ?? 0));
+  const playerCount = Math.max(1, Number(session.player_count ?? 1) || 1);
+  const specialRate = session.game_rate_snapshot;
+  const baseRate =
+    specialRate != null && Number(specialRate) > 0
+      ? Number(specialRate)
+      : playerCount > 1
+        ? Number(session.multiplayer_rate_snapshot ?? session.hourly_rate_snapshot ?? 0)
+        : Number(session.hourly_rate_snapshot ?? 0);
+  // Multiplayer sessions charge the multiplayer rate per player.
+  const gaming = round2(hours * baseRate * (playerCount > 1 ? playerCount : 1));
   const controllers = round2(
     Number(session.extra_controllers ?? 0) *
       Number(session.extra_controller_rate_snapshot ?? 0) *

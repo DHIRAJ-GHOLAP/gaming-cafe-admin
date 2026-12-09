@@ -5,6 +5,7 @@ import { Gamepad2, Plus } from "lucide-react";
 import {
   createGame,
   setGameActive,
+  setGameSpecialRate,
   type ActionState,
 } from "@/app/(dashboard)/settings/actions";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,12 @@ export function GameManager({ games }: { games: Game[] }) {
           </label>
           <Input id="game-platform" name="platform" defaultValue="PS5" maxLength={30} />
         </div>
+        <div className="w-28">
+          <label className="sr-only" htmlFor="game-special">
+            Special rate
+          </label>
+          <Input id="game-special" name="special_rate" type="number" min={0} placeholder="Special ₹/hr" />
+        </div>
         <SubmitButton variant="secondary">
           <Plus /> Add
         </SubmitButton>
@@ -64,6 +71,25 @@ export function GameManager({ games }: { games: Game[] }) {
           >
             <span className="flex-1 truncate text-sm text-zinc-200">{game.title}</span>
             <Badge className="border-zinc-700 text-zinc-400">{game.platform}</Badge>
+            {game.special_rate != null ? (
+              <Badge className="border-amber-500/40 bg-amber-500/10 text-amber-300">
+                ₹{game.special_rate}/hr
+              </Badge>
+            ) : null}
+            <form action={setGameSpecialRate} className="flex items-center gap-1">
+              <input type="hidden" name="id" value={game.id} />
+              <Input
+                name="special_rate"
+                type="number"
+                min={0}
+                defaultValue={game.special_rate ?? ""}
+                placeholder="rate"
+                className="w-20 px-2 py-1 text-xs"
+              />
+              <Button type="submit" variant="ghost" size="sm">
+                Set
+              </Button>
+            </form>
             <form action={setGameActive}>
               <input type="hidden" name="id" value={game.id} />
               <input type="hidden" name="active" value={game.is_active ? "false" : "true"} />

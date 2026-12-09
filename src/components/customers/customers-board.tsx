@@ -7,6 +7,21 @@ import { formatMoney } from "@/lib/billing";
 import type { Customer, Profile, Session } from "@/types/database";
 
 // settings passed via prop? We'll fetch symbol default
+const RANK_TIERS = [
+  { label: "Bronze", at: 7, color: "border-orange-400/40 bg-orange-400/10 text-orange-200" },
+  { label: "Silver", at: 20, color: "border-zinc-300/40 bg-zinc-300/10 text-zinc-200" },
+  { label: "Gold", at: 50, color: "border-amber-400/40 bg-amber-400/10 text-amber-200" },
+];
+
+function rankFor(visits: number): { label: string; color: string; next: number | null; at: number } | null {
+  const tier = [...RANK_TIERS].reverse().find((t) => visits >= t.at);
+  if (!tier) {
+    return { label: "New", color: "border-zinc-700 text-zinc-400", next: 7, at: 0 };
+  }
+  const nextTier = RANK_TIERS.find((t) => t.at > visits);
+  return { label: tier.label, color: tier.color, next: nextTier?.at ?? null, at: tier.at };
+}
+
 export function CustomersBoard({
   customers,
   stations,
@@ -46,6 +61,9 @@ export function CustomersBoard({
         </div>
       </div>
 
+      <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">
+        Ranks: Bronze 7 · Silver 20 · Gold 50 visits
+      </p>
       <div className="space-y-4">
         {filtered.map((c) => {
           const sessions = sessionsByPhone[c.phone] ?? [];
@@ -56,9 +74,19 @@ export function CustomersBoard({
                   <p className="text-sm font-semibold">{c.name || "Walk-in"}</p>
                   <p className="num text-xs text-zinc-500">{c.phone}</p>
                 </div>
-                <span className="text-[10px] uppercase tracking-wider text-zinc-500">
-                  {sessions.length} session{sessions.length === 1 ? "" : "s"}
-                </span>
+                                  <div className="flex items-center gap-2">
+                  {(() => {
+                    const r = rankFor(sessions.length);
+                    return r ? (
+                      <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${r.color}`} title={r.next ? `${r.next - sessions.length} visits to next rank` : "Top rank"}>
+                        {r.label} {sessions.length}{r.next ? ` / ${r.next}` : ""}
+                      </span>
+                    ) : null;
+                  })()}
+                  <span className="text-[10px] uppercase tracking-wider text-zinc-500">
+                    {sessions.length} visit{sessions.length === 1 ? "" : "s"}
+                  </span>
+                </div>
               </div>
               {sessions.length ? (
                 <div className="mt-3 overflow-x-auto">

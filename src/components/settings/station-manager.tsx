@@ -212,7 +212,7 @@ function StationDialog({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Hourly rate">
+          <Field label="Single-player rate / hr">
             <Input
               name="hourly_rate"
               type="number"
@@ -222,6 +222,18 @@ function StationDialog({
               defaultValue={station?.hourly_rate ?? 200}
             />
           </Field>
+          <Field label="Multiplayer rate / hr" hint="Used when 2+ players.">
+            <Input
+              name="multiplayer_rate"
+              type="number"
+              min={0}
+              step="1"
+              required
+              defaultValue={station?.multiplayer_rate ?? station?.hourly_rate ?? 200}
+            />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Extra controller / hr" hint="Per additional pad, charged per hour.">
             <Input
               name="extra_controller_rate"
