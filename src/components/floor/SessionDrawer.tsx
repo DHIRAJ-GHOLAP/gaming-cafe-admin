@@ -215,6 +215,21 @@ export function SessionDrawer({
         throwOn(endError);
       }
 
+      await supabase.from('audit_logs').insert({
+        actor_id: profile.id,
+        action: 'session.start',
+        entity_table: 'sessions',
+        entity_id: inserted.id,
+        old_value: null,
+        new_value: {
+          station_id: station.id,
+          customer_phone: cleanPhone,
+          minutes,
+          game_ids: gameIds,
+          hourly_rate: rate,
+        },
+      });
+
       onClose();
     });
   }
@@ -227,6 +242,14 @@ export function SessionDrawer({
         .update({ status: 'paused', paused_at: new Date().toISOString() })
         .eq('id', session.id);
       throwOn(pauseError);
+      await supabase.from('audit_logs').insert({
+        actor_id: profile.id,
+        action: 'session.pause',
+        entity_table: 'sessions',
+        entity_id: session.id,
+        old_value: { status: session.status },
+        new_value: { status: 'paused' },
+      });
     });
   }
 
@@ -254,6 +277,14 @@ export function SessionDrawer({
         })
         .eq('id', session.id);
       throwOn(resumeError);
+      await supabase.from('audit_logs').insert({
+        actor_id: profile.id,
+        action: 'session.resume',
+        entity_table: 'sessions',
+        entity_id: session.id,
+        old_value: { status: 'paused' },
+        new_value: { status: 'active' },
+      });
     });
   }
 
@@ -271,6 +302,14 @@ export function SessionDrawer({
         .update({ station_id: target.id })
         .eq('id', session.id);
       throwOn(transferError);
+      await supabase.from('audit_logs').insert({
+        actor_id: profile.id,
+        action: 'session.transfer',
+        entity_table: 'sessions',
+        entity_id: session.id,
+        old_value: { station_id: station.id },
+        new_value: { station_id: target.id, station_name: target.name },
+      });
       setTransferOpen(false);
       setTransferTarget('');
       onClose();
@@ -317,6 +356,14 @@ export function SessionDrawer({
           .eq('id', session.id));
       }
       throwOn(extendError);
+      await supabase.from('audit_logs').insert({
+        actor_id: profile.id,
+        action: 'session.extend',
+        entity_table: 'sessions',
+        entity_id: session.id,
+        old_value: { expected_end_at: session.expected_end_at },
+        new_value: { added_minutes: addMinutes, grace_used: wantsGrace },
+      });
     });
   }
 
@@ -335,7 +382,22 @@ export function SessionDrawer({
         .select('*')
         .single<SessionFoodOrder>();
       throwOn(foodError);
-      if (created) setAddedFood((prev) => [...prev, created]);
+      if (created) {
+        setAddedFood((prev) => [...prev, created]);
+        await supabase.from('audit_logs').insert({
+          actor_id: profile.id,
+          action: 'session.food_add',
+          entity_table: 'session_food_orders',
+          entity_id: created.id,
+          old_value: null,
+          new_value: {
+            session_id: session.id,
+            item: item.name,
+            qty: 1,
+            unit_price: item.price,
+          },
+        });
+      }
     });
   }
 
@@ -346,6 +408,14 @@ export function SessionDrawer({
         .delete()
         .eq('id', orderId);
       throwOn(removeError);
+      await supabase.from('audit_logs').insert({
+        actor_id: profile.id,
+        action: 'session.food_remove',
+        entity_table: 'session_food_orders',
+        entity_id: orderId,
+        old_value: { id: orderId },
+        new_value: null,
+      });
       setRemovedFoodIds((prev) => [...prev, orderId]);
     });
   }

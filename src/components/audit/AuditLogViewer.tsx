@@ -101,8 +101,8 @@ export function AuditLogViewer({ logs, actors }: AuditLogViewerProps) {
                       {log.action}
                     </span>
                     <span className="block text-[10px] text-zinc-600">
-                      {log.entity_table} · {log.entity_id.slice(0, 8)} ·{' '}
-                      {actorNames.get(log.actor_id ?? '') ?? 'system'}
+                      by {actorNames.get(log.actor_id ?? '') ?? 'system'} ·{' '}
+                      {log.entity_table} · {log.entity_id.slice(0, 8)}
                     </span>
                   </span>
                   <span
