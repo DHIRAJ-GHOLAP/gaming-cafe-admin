@@ -1,153 +1,69 @@
-
 import type {
   AuditLog,
   Booking,
   CafeSettings,
   Customer,
-  Game,
+  GameCatalogItem,
   MenuItem,
   Profile,
   Session,
+  SessionFoodOrder,
   Station,
 } from "../../types/database";
-
-/**
- * Local demo store.
- *
- * Only used when Supabase environment variables are absent, so the Phase 1
- * UI can be reviewed before the project is connected. It holds the exact same
- * shapes as the SQL schema and lives in process memory — it is NOT a
- * persistence layer and never replaces Supabase in production.
- */
-
-interface DemoFoodOrder {
-  id: string;
-  session_id: string;
-  menu_item_id: string | null;
-  item_name_snapshot: string;
-  qty: number;
-  unit_price_snapshot: number;
-  line_total: number;
-  created_at: string;
-}
 
 interface DemoData {
   profiles: Profile[];
   settings: CafeSettings;
   stations: Station[];
-  games: Game[];
+  games: GameCatalogItem[];
   menu: MenuItem[];
   customers: Customer[];
   sessions: Session[];
   bookings: Booking[];
-  foodOrders: DemoFoodOrder[];
+  foodOrders: SessionFoodOrder[];
   auditLogs: AuditLog[];
 }
 
 const globalRef = globalThis as unknown as { __gcDemoDb?: DemoData };
 
 const iso = (offsetMinutes: number) => new Date(Date.now() + offsetMinutes * 60_000).toISOString();
-const uid = (prefix: string) =>
-  `${prefix}-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-3)}`;
+const uid = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-3)}`;
 
 function seed(): DemoData {
-  const now = Date.now();
   const stationIds = {
     sim1: "st-sim-1",
     sim2: "st-sim-2",
     ps5a: "st-ps5-1",
     ps5b: "st-ps5-2",
+    ps5c: "st-ps5-3",
     rc: "st-rc-1",
   };
 
   const stations: Station[] = [
-    {
-      id: stationIds.sim1,
-      slot_number: 1,
-      name: "Driving Simulator 1",
-      category: "driving_sim",
-      floor_zone: "right",
-      grid_order: 1,
-      hourly_rate: 300,
-      extra_controller_rate: 0,
-      is_active: true,
-      created_at: iso(-60 * 24 * 90),
-    },
-    {
-      id: stationIds.sim2,
-      slot_number: 2,
-      name: "Driving Simulator 2",
-      category: "driving_sim",
-      floor_zone: "right",
-      grid_order: 2,
-      hourly_rate: 300,
-      extra_controller_rate: 0,
-      is_active: true,
-      created_at: iso(-60 * 24 * 90),
-    },
-    {
-      id: stationIds.ps5a,
-      slot_number: 3,
-      name: "PS5 Station 1",
-      category: "ps5",
-      floor_zone: "left",
-      grid_order: 3,
-      hourly_rate: 200,
-      extra_controller_rate: 50,
-      is_active: true,
-      created_at: iso(-60 * 24 * 90),
-    },
-    {
-      id: stationIds.ps5b,
-      slot_number: 4,
-      name: "PS5 Station 2",
-      category: "ps5",
-      floor_zone: "center",
-      grid_order: 4,
-      hourly_rate: 200,
-      extra_controller_rate: 50,
-      is_active: true,
-      created_at: iso(-60 * 24 * 90),
-    },
-    {
-      id: stationIds.rc,
-      slot_number: 5,
-      name: "RC Toy Arena",
-      category: "rc_zone",
-      floor_zone: "front",
-      grid_order: 5,
-      hourly_rate: 250,
-      extra_controller_rate: 0,
-      is_active: true,
-      created_at: iso(-60 * 24 * 90),
-    },
+    { id: stationIds.sim1, slot_number: 1, name: "Simulator 1", category: "driving_sim", floor_zone: "right", grid_order: 3, hourly_rate: 199, extra_controller_rate: 0, is_active: true, is_maintenance: false, created_at: iso(-60 * 24 * 90) },
+    { id: stationIds.sim2, slot_number: 2, name: "Simulator 2", category: "driving_sim", floor_zone: "right", grid_order: 4, hourly_rate: 199, extra_controller_rate: 0, is_active: true, is_maintenance: false, created_at: iso(-60 * 24 * 90) },
+    { id: stationIds.ps5a, slot_number: 3, name: "PS5 · Right 1", category: "ps5", floor_zone: "right", grid_order: 1, hourly_rate: 99, extra_controller_rate: 90, is_active: true, is_maintenance: false, created_at: iso(-60 * 24 * 90) },
+    { id: stationIds.ps5b, slot_number: 4, name: "PS5 · Right 2", category: "ps5", floor_zone: "right", grid_order: 2, hourly_rate: 99, extra_controller_rate: 90, is_active: true, is_maintenance: false, created_at: iso(-60 * 24 * 90) },
+    { id: stationIds.ps5c, slot_number: 5, name: "PS5 · Left", category: "ps5", floor_zone: "left", grid_order: 1, hourly_rate: 99, extra_controller_rate: 90, is_active: true, is_maintenance: false, created_at: iso(-60 * 24 * 90) },
+    { id: stationIds.rc, slot_number: 6, name: "RC Play Area", category: "rc_zone", floor_zone: "left", grid_order: 2, hourly_rate: 99, extra_controller_rate: 0, is_active: true, is_maintenance: false, created_at: iso(-60 * 24 * 90) },
   ];
 
-  const games: Game[] = [
-    { id: "gm-fc25", title: "EA Sports FC 25", platform: "PS5", is_active: true },
-    { id: "gm-gt7", title: "Gran Turismo 7", platform: "PS5", is_active: true },
-    { id: "gm-tekken", title: "Tekken 8", platform: "PS5", is_active: true },
-    { id: "gm-spidey", title: "Spider-Man 2", platform: "PS5", is_active: true },
-    { id: "gm-mk1", title: "Mortal Kombat 1", platform: "PS5", is_active: true },
-    { id: "gm-assetto", title: "Assetto Corsa", platform: "PC/Sim", is_active: true },
-    { id: "gm-rc", title: "RC Drift Arena", platform: "RC/Party", is_active: true },
+  const games: GameCatalogItem[] = [
+    { id: "gm-gta6", title: "GTA 6", platform: "PS5", hourly_rate: 149, is_active: true },
+    { id: "gm-gow", title: "God of War", platform: "PS5", hourly_rate: 199, is_active: true },
+    { id: "gm-fc25", title: "EA Sports FC 25", platform: "PS5", hourly_rate: 99, is_active: true },
+    { id: "gm-assetto", title: "Assetto Corsa", platform: "PC/Sim", hourly_rate: 99, is_active: true },
   ];
 
   const menu: MenuItem[] = [
-    { id: "mi-coffee", name: "Cold Coffee", category: "Beverages", price: 120, stock_qty: 24, is_active: true },
-    { id: "mi-coke", name: "Coke (300ml)", category: "Beverages", price: 60, stock_qty: 40, is_active: true },
-    { id: "mi-pepsi", name: "Pepsi (300ml)", category: "Beverages", price: 60, stock_qty: 36, is_active: true },
-    { id: "mi-energy", name: "Energy Drink", category: "Beverages", price: 130, stock_qty: 18, is_active: true },
-    { id: "mi-maggi", name: "Masala Maggi", category: "Snacks", price: 90, stock_qty: null, is_active: true },
-    { id: "mi-fries", name: "Peri Peri Fries", category: "Snacks", price: 140, stock_qty: null, is_active: true },
-    { id: "mi-sandwich", name: "Veg Sandwich", category: "Snacks", price: 110, stock_qty: null, is_active: true },
-    { id: "mi-water", name: "Mineral Water", category: "Beverages", price: 20, stock_qty: 60, is_active: true },
+    { id: "mi-coffee", name: "Cold Coffee", category: "Beverages", price: 120, stock_qty: 24, low_stock_threshold: 5, is_active: true },
+    { id: "mi-coke", name: "Coke (300ml)", category: "Beverages", price: 60, stock_qty: 40, low_stock_threshold: 10, is_active: true },
+    { id: "mi-maggi", name: "Masala Maggi", category: "Snacks", price: 90, stock_qty: null, low_stock_threshold: null, is_active: true },
   ];
 
   const customers: Customer[] = [
     { phone: "9876543210", name: "Arjun Mehta", notes: null, created_at: iso(-60 * 24 * 40) },
     { phone: "9822011456", name: "Sana Khan", notes: "Prefers wheel setup", created_at: iso(-60 * 24 * 22) },
-    { phone: "9711230098", name: null, notes: null, created_at: iso(-60 * 24 * 9) },
   ];
 
   const sessions: Session[] = [
@@ -155,92 +71,69 @@ function seed(): DemoData {
       id: "ss-ps5-1",
       station_id: stationIds.ps5a,
       customer_phone: "9876543210",
-      customer_name: "Arjun Mehta",
       started_at: iso(-55),
       expected_end_at: iso(5),
       actual_end_at: null,
       paused_at: null,
       total_paused_seconds: 0,
+      grace_hour_used: false,
       status: "active",
-      hourly_rate_snapshot: 200,
+      hourly_rate_snapshot: 99,
       extra_controllers: 1,
-      extra_controller_rate_snapshot: 50,
-      game_ids: ["gm-fc25", "gm-tekken"],
-      discount_type: "flat",
+      extra_controller_rate_snapshot: 90,
+      game_ids: ["gm-fc25"],
+      discount_type: null,
       discount_value: 0,
       discount_reason: null,
       gaming_subtotal: 0,
       food_subtotal: 240,
       final_total: 0,
       amount_paid: 0,
+      payment_splits: [],
       notes: null,
       created_by: "demo-sub",
       closed_by: null,
-      group_id: null,
-      payment_mode: null,
+      refund_amount: 0,
+      refund_reason: null,
+      refunded_at: null,
+      refunded_by: null,
       created_at: iso(-55),
     },
     {
       id: "ss-sim-1",
       station_id: stationIds.sim1,
       customer_phone: "9822011456",
-      customer_name: "Sana Khan",
       started_at: iso(-25),
       expected_end_at: null,
       actual_end_at: null,
       paused_at: null,
       total_paused_seconds: 0,
+      grace_hour_used: false,
       status: "active",
-      hourly_rate_snapshot: 300,
+      hourly_rate_snapshot: 199,
       extra_controllers: 0,
       extra_controller_rate_snapshot: 0,
       game_ids: ["gm-assetto"],
-      discount_type: "flat",
+      discount_type: null,
       discount_value: 0,
       discount_reason: null,
       gaming_subtotal: 0,
       food_subtotal: 0,
       final_total: 0,
       amount_paid: 0,
+      payment_splits: [],
       notes: "Open / postpaid walk-in",
       created_by: "demo-sub",
       closed_by: null,
-      group_id: null,
-      payment_mode: null,
+      refund_amount: 0,
+      refund_reason: null,
+      refunded_at: null,
+      refunded_by: null,
       created_at: iso(-25),
-    },
-    {
-      id: "ss-rc-1",
-      station_id: stationIds.rc,
-      customer_phone: "9711230098",
-      customer_name: null,
-      started_at: iso(-40),
-      expected_end_at: iso(50),
-      actual_end_at: null,
-      paused_at: iso(-6),
-      total_paused_seconds: 180,
-      status: "paused",
-      hourly_rate_snapshot: 250,
-      extra_controllers: 0,
-      extra_controller_rate_snapshot: 0,
-      game_ids: ["gm-rc"],
-      discount_type: "flat",
-      discount_value: 0,
-      discount_reason: null,
-      gaming_subtotal: 0,
-      food_subtotal: 60,
-      final_total: 0,
-      amount_paid: 0,
-      notes: null,
-      created_by: "demo-sub",
-      closed_by: null,
-      group_id: null,
-      payment_mode: null,
-      created_at: iso(-40),
     },
   ];
 
-  const foodOrders: DemoFoodOrder[] = [
+  const foodOrders: SessionFoodOrder[] = [
     {
       id: "fo-ps5-1a",
       session_id: "ss-ps5-1",
@@ -251,70 +144,26 @@ function seed(): DemoData {
       line_total: 240,
       created_at: iso(-50),
     },
-    {
-      id: "fo-rc-1a",
-      session_id: "ss-rc-1",
-      menu_item_id: "mi-coke",
-      item_name_snapshot: "Coke (300ml)",
-      qty: 1,
-      unit_price_snapshot: 60,
-      line_total: 60,
-      created_at: iso(-38),
-    },
   ];
 
-  const bookings: Booking[] = [
-    {
-      id: "bk-ps5-2",
-      station_id: stationIds.ps5b,
-      customer_phone: "9876543210",
-      customer_name: "Arjun Mehta",
-      start_time: iso(18),
-      end_time: iso(78),
-      custom_reminder: null,
-      notes: "2 controllers",
-      status: "confirmed",
-      whatsapp_sent: false,
-      created_at: iso(-180),
-    },
-  ];
-
-  // Keep timestamps coherent for the demo (now is captured once above).
-  void now;
+  const bookings: Booking[] = [];
 
   return {
     profiles: [
-      {
-        id: "demo-owner",
-        full_name: "Owner",
-        role: "owner",
-        max_discount_percent: 100,
-        can_apply_discount: true,
-        is_active: true,
-        created_at: iso(-60 * 24 * 120),
-        email: "owner@cafe.local",
-      },
-      {
-        id: "demo-sub",
-        full_name: "Counter Staff",
-        role: "sub_admin",
-        max_discount_percent: 10,
-        can_apply_discount: true,
-        is_active: true,
-        created_at: iso(-60 * 24 * 30),
-        email: "staff@cafe.local",
-      },
+      { id: "demo-owner", full_name: "Owner", role: "owner", max_discount_percent: 100, can_apply_discount: true, is_active: true, created_at: iso(-60 * 24 * 120) },
+      { id: "demo-sub", full_name: "Counter Staff", role: "sub_admin", max_discount_percent: 10, can_apply_discount: true, is_active: true, created_at: iso(-60 * 24 * 30) },
     ],
     settings: {
       id: 1,
-      cafe_name: "Level Up Gaming Cafe",
-      maps_url: "https://maps.google.com/?q=Level+Up+Gaming+Cafe",
-      default_booking_reminder:
-        "Please bring your own headphones and arrive 5 mins early.",
+      cafe_name: "Multiverse",
+      maps_url: null,
+      default_booking_reminder: "Please bring your own headphones and arrive 5 mins early.",
       currency_symbol: "₹",
       opening_cash_balance: 5000,
       opening_bank_balance: 25000,
       whatsapp_cloud_enabled: false,
+      gst_number: null,
+      gst_rate: 0,
       updated_at: iso(-120),
     },
     stations,

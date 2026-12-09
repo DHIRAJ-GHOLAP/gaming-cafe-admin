@@ -10,6 +10,8 @@ const STATUS_COLOR: Record<string, string> = {
   occupied: "#f43f5e",
   ending_soon: "#f59e0b",
   pre_booked: "#0ea5e9",
+  paused: "#f59e0b",
+  maintenance: "#64748b",
 };
 
 export default function FloorScreen() {

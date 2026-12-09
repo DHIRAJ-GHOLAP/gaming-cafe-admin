@@ -1,25 +1,118 @@
-/**
- * Pure billing + timer math.
- *
- * IMPORTANT: nothing in this file trusts a client-side clock for billing.
- * Every value is derived from persisted server timestamps
- * (started_at / expected_end_at / paused_at / total_paused_seconds), so a
- * browser refresh, a second device, or a sleeping laptop cannot drift the
- * bill. `now` is only used to project "how many seconds have elapsed since
- * the server said the session started".
- */
-
 import type {
   Booking,
-  CafeSettings,
+  DiscountType,
+  FloorStationVisualStatus,
   Session,
   Station,
 } from "../types/database";
 
-export const ENDING_SOON_SECONDS = 10 * 60;
-export const PREBOOK_WINDOW_SECONDS = 30 * 60;
+export interface SessionTimerSnapshot {
+  elapsedSeconds: number;
+  remainingSeconds: number | null;
+  isOvertime: boolean;
+  isEndingSoon: boolean;
+  isPaused: boolean;
+}
 
-export type StationView = "empty" | "occupied" | "ending_soon" | "pre_booked";
+export function computeSessionTimer(
+  session: Pick<Session, "started_at" | "expected_end_at" | "paused_at" | "total_paused_seconds" | "status" | "actual_end_at">,
+  nowMs: number = Date.now(),
+): SessionTimerSnapshot {
+  const startMs = new Date(session.started_at).getTime();
+  const totalPausedSec = Math.max(0, Number(session.total_paused_seconds) || 0);
+  const isPaused = session.status === "paused" && Boolean(session.paused_at);
+
+  const effectiveEndRefMs = session.actual_end_at
+    ? new Date(session.actual_end_at).getTime()
+    : isPaused && session.paused_at
+      ? new Date(session.paused_at).getTime()
+      : nowMs;
+
+  const rawElapsedSec = Math.floor((effectiveEndRefMs - startMs) / 1000);
+  const elapsedSeconds = Math.max(0, rawElapsedSec - totalPausedSec);
+
+  if (!session.expected_end_at) {
+    return { elapsedSeconds, remainingSeconds: null, isOvertime: false, isEndingSoon: false, isPaused };
+  }
+
+  const expectedEndMs = new Date(session.expected_end_at).getTime();
+  const diffSec = Math.floor((expectedEndMs - effectiveEndRefMs) / 1000);
+  const isOvertime = diffSec < 0;
+  const remainingSeconds = Math.max(0, diffSec);
+  const isEndingSoon = !isPaused && diffSec <= 10 * 60;
+
+  return { elapsedSeconds, remainingSeconds, isOvertime, isEndingSoon, isPaused };
+}
+
+export interface LiveBillBreakdown {
+  gamingCharge: number;
+  controllerCharge: number;
+  gamingSubtotal: number;
+  foodSubtotal: number;
+  grossTotal: number;
+  discountAmount: number;
+  netPayable: number;
+}
+
+export function computeSessionBill(params: {
+  elapsedSeconds: number;
+  hourlyRate: number;
+  extraControllers: number;
+  extraControllerRate: number;
+  foodSubtotal: number;
+  discountType?: DiscountType | null;
+  discountValue?: number;
+}): LiveBillBreakdown {
+  const hours = Math.max(0, params.elapsedSeconds) / 3600;
+  const gamingCharge = Math.round(hours * Math.max(0, params.hourlyRate));
+  const controllerCharge = Math.round(
+    hours * Math.max(0, params.extraControllers) * Math.max(0, params.extraControllerRate),
+  );
+  const gamingSubtotal = gamingCharge + controllerCharge;
+  const foodSubtotal = Math.max(0, Math.round(params.foodSubtotal));
+  const grossTotal = gamingSubtotal + foodSubtotal;
+
+  const rawDiscountVal = Math.max(0, Number(params.discountValue) || 0);
+  let discountAmount = 0;
+  if (params.discountType === "percent") {
+    discountAmount = Math.round((grossTotal * Math.min(100, rawDiscountVal)) / 100);
+  } else {
+    discountAmount = Math.round(Math.min(grossTotal, rawDiscountVal));
+  }
+
+  const netPayable = Math.max(0, grossTotal - discountAmount);
+
+  return { gamingCharge, controllerCharge, gamingSubtotal, foodSubtotal, grossTotal, discountAmount, netPayable };
+}
+
+export function resolveEffectiveHourlyRate(stationRate: number, titleRates: number[] = []): number {
+  return Math.max(Math.max(0, Number(stationRate) || 0), ...titleRates.map((r) => Math.max(0, Number(r) || 0)));
+}
+
+export function resolveStationVisualStatus(
+  activeSession: Session | undefined,
+  upcomingBooking: Booking | undefined,
+  nowMs: number = Date.now(),
+  isMaintenance: boolean = false,
+): { status: FloorStationVisualStatus; timer: SessionTimerSnapshot | null } {
+  if (isMaintenance) return { status: "MAINTENANCE", timer: null };
+  if (activeSession) {
+    const timer = computeSessionTimer(activeSession, nowMs);
+    if (timer.isPaused) return { status: "PAUSED", timer };
+    if (timer.isEndingSoon) return { status: "ENDING_SOON", timer };
+    return { status: "OCCUPIED", timer };
+  }
+  if (upcomingBooking && upcomingBooking.status === "confirmed") {
+    const startMs = new Date(upcomingBooking.start_time).getTime();
+    const minutesUntilStart = (startMs - nowMs) / 60000;
+    if (minutesUntilStart <= 30 && minutesUntilStart >= -15) {
+      return { status: "PRE_BOOKED", timer: null };
+    }
+  }
+  return { status: "EMPTY", timer: null };
+}
+
+// ---- Mobile helpers kept from previous version ----
 
 export function parseTs(value: string | null | undefined): number | null {
   if (!value) return null;
@@ -27,162 +120,13 @@ export function parseTs(value: string | null | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-export function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-/** Seconds actually billed. Freezes while paused, excludes paused time. */
-export function billableSeconds(session: Session, nowMs: number): number {
-  const start = parseTs(session.started_at);
-  if (start === null) return 0;
-  const stop = session.status === "paused" ? parseTs(session.paused_at) ?? nowMs : nowMs;
-  const raw = Math.floor((stop - start) / 1000) - (session.total_paused_seconds ?? 0);
-  return Math.max(0, raw);
-}
-
-/** Seconds until expected end. `null` for open / postpaid sessions. */
-export function remainingSeconds(session: Session, nowMs: number): number | null {
-  const end = parseTs(session.expected_end_at);
-  if (end === null) return null;
-  const drift = elapsedWallSeconds(session, nowMs) - billableSeconds(session, nowMs);
-  // Any paused wall-time pushes the projected end backwards by the same amount.
-  return Math.max(0, Math.floor((end - nowMs + drift) / 1000));
-}
-
-function elapsedWallSeconds(session: Session, nowMs: number): number {
-  const start = parseTs(session.started_at);
-  if (start === null) return 0;
-  return Math.max(0, Math.floor((nowMs - start) / 1000));
-}
-
-export interface ChargeBreakdown {
-  hours: number;
-  gaming: number;
-  controllers: number;
-  food: number;
-  gross: number;
-  discount: number;
-  net: number;
-}
-
-/** Running / final money for a session at a given instant. */
-export function computeCharges(session: Session, nowMs: number): ChargeBreakdown {
-  const seconds =
-    session.status === "completed" && session.actual_end_at
-      ? billableSecondsAt(session, parseTs(session.actual_end_at) ?? nowMs)
-      : billableSeconds(session, nowMs);
-  const hours = seconds / 3600;
-
-  const gaming = round2(hours * Number(session.hourly_rate_snapshot ?? 0));
-  const controllers = round2(
-    Number(session.extra_controllers ?? 0) *
-      Number(session.extra_controller_rate_snapshot ?? 0) *
-      Math.max(hours, 0),
-  );
-  const food = round2(Number(session.food_subtotal ?? 0));
-  const gross = round2(gaming + controllers + food);
-  const discount = computeDiscount(gross, session.discount_type, session.discount_value);
-  const net = round2(Math.max(0, gross - discount));
-
-  return { hours, gaming, controllers, food, gross, discount, net };
-}
-
-function billableSecondsAt(session: Session, atMs: number): number {
-  const start = parseTs(session.started_at);
-  if (start === null) return 0;
-  return Math.max(
-    0,
-    Math.floor((atMs - start) / 1000) - (session.total_paused_seconds ?? 0),
-  );
-}
-
-export function computeDiscount(
-  gross: number,
-  type: "flat" | "percent",
-  value: number,
-): number {
-  const v = Number(value) || 0;
-  if (v <= 0) return 0;
-  if (type === "percent") {
-    const pct = Math.min(100, Math.max(0, v));
-    return round2((gross * pct) / 100);
-  }
-  return round2(Math.min(gross, Math.max(0, v)));
-}
-
-/**
- * Discount gate for Sub-Admins. Owners are unlimited.
- * Returns the largest allowed discount amount for the operator.
- */
-export function maxAllowedDiscount(
-  gross: number,
-  profile: { role: "owner" | "sub_admin"; max_discount_percent: number; can_apply_discount: boolean },
-): number {
-  if (profile.role === "owner") return gross;
-  if (!profile.can_apply_discount) return 0;
-  const cap = Math.min(100, Math.max(0, Number(profile.max_discount_percent) || 0));
-  return round2((gross * cap) / 100);
-}
-
-export type DiscountCheck =
-  | { ok: true; discount: number }
-  | { ok: false; reason: string };
-
-export function validateDiscount(args: {
-  gross: number;
-  type: "flat" | "percent";
-  value: number;
-  reason: string;
-  profile: { role: "owner" | "sub_admin"; max_discount_percent: number; can_apply_discount: boolean };
-}): DiscountCheck {
-  const { gross, type, value, reason, profile } = args;
-  if (value < 0) return { ok: false, reason: "Discount cannot be negative." };
-  const discount = computeDiscount(gross, type, value);
-  if (discount > 0 && reason.trim().length < 3) {
-    return { ok: false, reason: "A reason note is required for any discount." };
-  }
-  const cap = maxAllowedDiscount(gross, profile);
-  if (discount > cap + 0.001) {
-    return {
-      ok: false,
-      reason:
-        profile.role === "sub_admin"
-          ? `Exceeds your ${profile.max_discount_percent}% discount cap (₹${round2(cap).toFixed(2)}).`
-          : "Discount exceeds the bill total.",
-    };
-  }
-  return { ok: true, discount };
-}
-
-/** Next confirmed/checked-in booking for a station, if inside the window. */
-export function upcomingBooking(
-  bookings: Booking[],
-  stationId: string,
-  nowMs: number,
-): Booking | null {
-  const candidates = bookings
-    .filter(
-      (b) =>
-        b.station_id === stationId &&
-        (b.status === "confirmed" || b.status === "checked_in"),
-    )
-    .map((b) => ({ b, start: parseTs(b.start_time) }))
-    .filter((x): x is { b: Booking; start: number } => x.start !== null)
-    .filter((x) => {
-      const end = parseTs(x.b.end_time) ?? x.start;
-      return x.start - nowMs <= PREBOOK_WINDOW_SECONDS * 1000 && end >= nowMs;
-    })
-    .sort((a, b) => a.start - b.start);
-  return candidates[0]?.b ?? null;
-}
-
 export interface StationLiveState {
-  view: StationView;
+  view: string;
   session: Session | null;
   booking: Booking | null;
   billableSeconds: number;
   remainingSeconds: number | null;
-  charges: ChargeBreakdown | null;
+  charges: { net: number; gaming: number; controllers: number; food: number; discount: number; gross: number; hours: number } | null;
 }
 
 export function stationLiveState(
@@ -192,74 +136,59 @@ export function stationLiveState(
   nowMs: number,
 ): StationLiveState {
   const session = sessions.find((s) => s.station_id === station.id) ?? null;
-  const booking = upcomingBooking(bookings, station.id, nowMs);
-
+  const booking = bookings.find((b) => b.station_id === station.id) ?? null;
   if (session) {
-    const remaining = remainingSeconds(session, nowMs);
-    const view: StationView =
-      remaining !== null && remaining <= ENDING_SOON_SECONDS ? "ending_soon" : "occupied";
+    const timer = computeSessionTimer(session, nowMs);
+    const bill = computeSessionBill({
+      elapsedSeconds: timer.elapsedSeconds,
+      hourlyRate: Number(session.hourly_rate_snapshot ?? 0),
+      extraControllers: Number(session.extra_controllers ?? 0),
+      extraControllerRate: Number(session.extra_controller_rate_snapshot ?? 0),
+      foodSubtotal: Number(session.food_subtotal ?? 0),
+      discountType: session.discount_type,
+      discountValue: Number(session.discount_value ?? 0),
+    });
+    const remaining = timer.remainingSeconds;
+    const view =
+      timer.isPaused ? "paused" : timer.isEndingSoon ? "ending_soon" : "occupied";
     return {
       view,
       session,
       booking,
-      billableSeconds: billableSeconds(session, nowMs),
+      billableSeconds: timer.elapsedSeconds,
       remainingSeconds: remaining,
-      charges: computeCharges(session, nowMs),
+      charges: {
+        net: bill.netPayable,
+        gaming: bill.gamingCharge,
+        controllers: bill.controllerCharge,
+        food: bill.foodSubtotal,
+        discount: bill.discountAmount,
+        gross: bill.grossTotal,
+        hours: timer.elapsedSeconds / 3600,
+      },
     };
   }
-
-  return {
-    view: booking ? "pre_booked" : "empty",
-    session: null,
-    booking,
-    billableSeconds: 0,
-    remainingSeconds: null,
-    charges: null,
-  };
+  const visual = resolveStationVisualStatus(undefined, booking ?? undefined, nowMs, station.is_maintenance);
+  const view = visual.status === "PRE_BOOKED" ? "pre_booked" : visual.status === "MAINTENANCE" ? "maintenance" : "empty";
+  return { view, session: null, booking, billableSeconds: 0, remainingSeconds: null, charges: null };
 }
 
-/* ---------------------------------- format --------------------------------- */
-
-export function formatDuration(totalSeconds: number, opts?: { compact?: boolean }): string {
+export function formatDuration(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
-  if (opts?.compact) {
-    return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m ${String(sec).padStart(2, "0")}s`;
-  }
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
 export function formatClock(ms: number | string | null | undefined): string {
   const t = typeof ms === "string" ? parseTs(ms) : ms;
   if (t === null || t === undefined || !Number.isFinite(t)) return "--:--";
-  return new Date(t).toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
-
-export function formatDate(ms: number | string | null | undefined): string {
-  const t = typeof ms === "string" ? parseTs(ms) : ms;
-  if (t === null || t === undefined || !Number.isFinite(t)) return "--";
-  return new Date(t).toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return new Date(t).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
 }
 
 export function formatMoney(value: number, symbol = "₹"): string {
   const n = Number(value) || 0;
-  const body = n.toLocaleString("en-IN", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  });
+  const body = n.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   return `${symbol}${body}`;
-}
-
-export function settingsSymbol(settings?: Pick<CafeSettings, "currency_symbol"> | null) {
-  return settings?.currency_symbol?.trim() || "₹";
 }

@@ -1,27 +1,19 @@
 import type {
   CafeSettings,
   Customer,
-  Session,
-  Station,
-  Game,
+  GameCatalogItem,
   MenuItem,
   Profile,
+  Session,
+  SessionFoodOrder,
+  Station,
 } from "../types/database";
 import { supabase, hasSupabaseEnv } from "./supabase/client";
 import { demoDb, demoId } from "./demo/store";
 import { getSessionContext } from "./auth";
-import { computeCharges } from "./billing";
+import { computeSessionBill } from "./billing";
 
-export type FoodOrderRow = {
-  id: string;
-  session_id: string;
-  menu_item_id: string | null;
-  item_name_snapshot: string;
-  qty: number;
-  unit_price_snapshot: number;
-  line_total: number;
-  created_at: string;
-};
+export type FoodOrderRow = SessionFoodOrder;
 
 export type Mode = "supabase" | "demo";
 
@@ -35,14 +27,28 @@ export function isDemoMode() {
 
 const DEFAULT_SETTINGS: Omit<CafeSettings, "updated_at"> = {
   id: 1,
-  cafe_name: "Gaming Cafe",
-  maps_url: "",
+  cafe_name: "Multiverse",
+  maps_url: null,
   default_booking_reminder: "Please bring your own headphones and arrive 5 mins early.",
   currency_symbol: "₹",
   opening_cash_balance: 0,
   opening_bank_balance: 0,
   whatsapp_cloud_enabled: false,
+  gst_number: null,
+  gst_rate: 0,
 };
+
+function newId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  // Fallback UUID v4
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 export async function getSettings(): Promise<CafeSettings> {
   if (currentMode() === "demo") return demoDb().settings;
@@ -64,7 +70,7 @@ export async function listStations(includeInactive = false): Promise<Station[]> 
   return (data ?? []) as Station[];
 }
 
-export async function listGames(includeInactive = false): Promise<Game[]> {
+export async function listGames(includeInactive = false): Promise<GameCatalogItem[]> {
   if (currentMode() === "demo") {
     return demoDb()
       .games.filter((g) => includeInactive || g.is_active)
@@ -74,7 +80,7 @@ export async function listGames(includeInactive = false): Promise<Game[]> {
   let query = sb.from("games_catalog").select("*");
   if (!includeInactive) query = query.eq("is_active", true);
   const { data } = await query.order("title", { ascending: true });
-  return (data ?? []) as Game[];
+  return (data ?? []) as GameCatalogItem[];
 }
 
 export async function listMenuItems(includeInactive = false): Promise<MenuItem[]> {
@@ -115,6 +121,14 @@ export async function getSessionById(id: string): Promise<Session | null> {
   return data ?? null;
 }
 
+export async function getCustomer(phone: string): Promise<Customer | null> {
+  if (currentMode() === "demo") {
+    return demoDb().customers.find((c) => c.phone === phone) ?? null;
+  }
+  const { data } = await supabase!.from("customers").select("*").eq("phone", phone).maybeSingle<Customer>();
+  return data ?? null;
+}
+
 export async function listCustomers(): Promise<Customer[]> {
   if (currentMode() === "demo") {
     return demoDb().customers.slice().sort((a, b) => a.phone.localeCompare(b.phone));
@@ -123,15 +137,12 @@ export async function listCustomers(): Promise<Customer[]> {
   return (data ?? []) as Customer[];
 }
 
-export async function listFoodOrders(sessionId: string): Promise<FoodOrderRow[]> {
+export async function listFoodOrders(sessionId: string): Promise<SessionFoodOrder[]> {
   if (currentMode() === "demo") {
-    return (demoDb() as any).foodOrders
-      .filter((o: any) => o.session_id === sessionId)
-      .slice()
-      .sort((a: any, b: any) => a.created_at.localeCompare(b.created_at));
+    return demoDb().foodOrders.filter((o) => o.session_id === sessionId).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
   }
   const { data } = await supabase!.from("session_food_orders").select("*").eq("session_id", sessionId);
-  return (data ?? []) as FoodOrderRow[];
+  return (data ?? []) as SessionFoodOrder[];
 }
 
 export async function listSessionsByPhone(phone: string): Promise<Session[]> {
@@ -152,10 +163,13 @@ export async function startSession(args: {
   expectedMinutes?: number | null;
   gameIds?: string[];
   notes?: string;
-}): Promise<{ ok?: string; error?: string }> {
+  profileId?: string;
+}): Promise<{ ok?: string; error?: string; sessionId?: string }> {
   const ctx = await getSessionContext();
   if (!ctx) return { error: "Not signed in." };
   if (!ctx.profile.is_active) return { error: "This account is deactivated." };
+
+  const profileId = args.profileId ?? ctx.profile.id;
 
   if (currentMode() === "demo") {
     const db = demoDb();
@@ -164,75 +178,107 @@ export async function startSession(args: {
     const live = db.sessions.find((s) => s.station_id === args.stationId && (s.status === "active" || s.status === "paused"));
     if (live) return { error: "This station already has a live session." };
     if (!args.phone) return { error: "Customer phone is required." };
-    if (!db.customers.some((c) => c.phone === args.phone)) {
-      db.customers.push({ phone: args.phone, name: args.name || null, notes: null, created_at: NOW() });
+    const cleanPhone = args.phone.replace(/\D/g, "");
+    if (!db.customers.some((c) => c.phone === cleanPhone)) {
+      db.customers.push({ phone: cleanPhone, name: args.name || null, notes: null, created_at: NOW() });
     } else if (args.name) {
-      const c = db.customers.find((c) => c.phone === args.phone);
+      const c = db.customers.find((c) => c.phone === cleanPhone);
       if (c && !c.name) c.name = args.name;
     }
-    const expectedEnd =
-      args.expectedMinutes && args.expectedMinutes > 0
-        ? new Date(Date.now() + args.expectedMinutes * 60_000).toISOString()
-        : null;
+    const sessionId = newId();
+    const expectedEnd = args.expectedMinutes && args.expectedMinutes > 0 ? new Date(Date.now() + args.expectedMinutes * 60_000).toISOString() : null;
     db.sessions.push({
-      id: demoId("ss"),
+      id: sessionId,
       station_id: args.stationId,
-      customer_phone: args.phone,
-      customer_name: args.name || null,
+      customer_phone: cleanPhone,
       started_at: NOW(),
       expected_end_at: expectedEnd,
       actual_end_at: null,
       paused_at: null,
       total_paused_seconds: 0,
+      grace_hour_used: false,
       status: "active",
       hourly_rate_snapshot: station.hourly_rate,
       extra_controllers: args.extraControllers ?? 0,
       extra_controller_rate_snapshot: station.extra_controller_rate,
       game_ids: args.gameIds ?? [],
-      discount_type: "flat",
+      discount_type: null,
       discount_value: 0,
       discount_reason: null,
       gaming_subtotal: 0,
       food_subtotal: 0,
       final_total: 0,
       amount_paid: 0,
+      payment_splits: [],
       notes: args.notes || null,
-      created_by: ctx.profile.id,
+      created_by: profileId,
       closed_by: null,
-      group_id: null,
-      payment_mode: null,
+      refund_amount: 0,
+      refund_reason: null,
+      refunded_at: null,
+      refunded_by: null,
       created_at: NOW(),
     });
-    return { ok: "Session started." };
+    return { ok: "Session started.", sessionId };
   }
 
   const sb = supabase!;
-  await sb.from("customers").upsert({ phone: args.phone, name: args.name || null }, { onConflict: "phone" });
-  const { data: station } = await sb
-    .from("stations")
-    .select("hourly_rate, extra_controller_rate")
-    .eq("id", args.stationId)
-    .maybeSingle<{ hourly_rate: number; extra_controller_rate: number }>();
+  const cleanPhone = args.phone.replace(/\D/g, "");
+  if (cleanPhone.length < 10) return { error: "Invalid phone number." };
+  await sb.from("customers").upsert({ phone: cleanPhone, ...(args.name ? { name: args.name.trim() } : {}) }, { onConflict: "phone" });
+
+  const { data: station } = await sb.from("stations").select("hourly_rate, extra_controller_rate").eq("id", args.stationId).maybeSingle<{ hourly_rate: number; extra_controller_rate: number }>();
   if (!station) return { error: "Station not found." };
-  const expectedEnd =
-    args.expectedMinutes && args.expectedMinutes > 0
-      ? new Date(Date.now() + args.expectedMinutes * 60_000).toISOString()
-      : null;
-  const { error: dbError } = await sb.from("sessions").insert({
-    station_id: args.stationId,
-    customer_phone: args.phone,
-    customer_name: args.name || null,
-    started_at: NOW(),
-    expected_end_at: expectedEnd,
-    hourly_rate_snapshot: station.hourly_rate,
-    extra_controllers: args.extraControllers ?? 0,
-    extra_controller_rate_snapshot: station.extra_controller_rate,
-    game_ids: args.gameIds ?? [],
-    notes: args.notes || null,
-    created_by: ctx.profile.id,
+
+  const sessionId = newId();
+  const rate = Number(station.hourly_rate ?? 0);
+  const { data: inserted, error: insertError } = await sb
+    .from("sessions")
+    .upsert(
+      {
+        id: sessionId,
+        station_id: args.stationId,
+        customer_phone: cleanPhone,
+        hourly_rate_snapshot: rate,
+        extra_controllers: args.extraControllers ?? 0,
+        extra_controller_rate_snapshot: (args.extraControllers ?? 0) > 0 ? Number(station.extra_controller_rate ?? 0) : 0,
+        game_ids: args.gameIds ?? [],
+        status: "active",
+        created_by: profileId,
+      },
+      { onConflict: "id" },
+    )
+    .select("id, started_at")
+    .single();
+  if (insertError || !inserted) return { error: insertError?.message ?? "session not created" };
+
+  const minutes = Number(args.expectedMinutes ?? 0);
+  if (minutes > 0) {
+    const expectedEnd = new Date(new Date(inserted.started_at).getTime() + minutes * 60_000).toISOString();
+    await sb.from("sessions").update({ expected_end_at: expectedEnd }).eq("id", inserted.id);
+  }
+
+  const gameIds = args.gameIds ?? [];
+  if (gameIds.length > 0) {
+    await sb.from("session_game_events").insert({
+      session_id: inserted.id,
+      game_id: gameIds[0],
+      title_snapshot: null,
+      started_at: inserted.started_at,
+      created_by: profileId,
+    });
+  }
+
+  await sb.from("audit_logs").insert({
+    actor_id: profileId,
+    action: "session.start",
+    entity_table: "sessions",
+    entity_id: inserted.id,
+    old_value: null,
+    new_value: { station_id: args.stationId, customer_phone: cleanPhone, minutes, game_ids: gameIds, hourly_rate: rate, offline_replay: true },
   });
-  if (dbError) return { error: dbError.message };
-  return { ok: "Session started." };
+
+  return { ok: "Session started.", sessionId: inserted.id };
 }
 
 export async function addFood(args: { sessionId: string; menuItemId: string; qty: number }): Promise<{ ok?: string; error?: string }> {
@@ -244,142 +290,157 @@ export async function addFood(args: { sessionId: string; menuItemId: string; qty
     const session = db.sessions.find((s) => s.id === args.sessionId);
     const item = db.menu.find((m) => m.id === args.menuItemId);
     if (!session || !item) return { error: "Not found." };
-    const lineTotal = item.price * args.qty;
-    (db as any).foodOrders.push({
-      id: demoId("fo"),
+    const orderId = newId();
+    db.foodOrders.push({
+      id: orderId,
       session_id: args.sessionId,
       menu_item_id: args.menuItemId,
       item_name_snapshot: item.name,
       qty: args.qty,
       unit_price_snapshot: item.price,
-      line_total: Math.round(lineTotal * 100) / 100,
+      line_total: item.price * args.qty,
       created_at: NOW(),
     });
-    session.food_subtotal = Math.round((session.food_subtotal + lineTotal) * 100) / 100;
+    // food_subtotal is generated; update session aggregate manually for demo
+    session.food_subtotal = session.food_subtotal + item.price * args.qty;
     if (item.stock_qty !== null) item.stock_qty = Math.max(0, item.stock_qty - args.qty);
     return { ok: "Food added." };
   }
 
   const sb = supabase!;
-  const { data: item } = await sb
-    .from("menu_items")
-    .select("price, stock_qty, name")
-    .eq("id", args.menuItemId)
-    .maybeSingle<{ price: number; stock_qty: number | null; name: string }>();
+  const { data: item } = await sb.from("menu_items").select("price, stock_qty, name").eq("id", args.menuItemId).maybeSingle<{ price: number; stock_qty: number | null; name: string }>();
   if (!item) return { error: "Menu item not found." };
-  const { error: dbError } = await sb.from("session_food_orders").insert({
-    session_id: args.sessionId,
-    menu_item_id: args.menuItemId,
-    item_name_snapshot: item.name,
-    qty: args.qty,
-    unit_price_snapshot: item.price,
-  });
-  if (dbError) return { error: dbError.message };
-  const { data: orders } = await sb.from("session_food_orders").select("line_total").eq("session_id", args.sessionId);
-  const total = (orders ?? []).reduce((s: number, o: { line_total: number }) => s + Number(o.line_total), 0);
-  await sb.from("sessions").update({ food_subtotal: total }).eq("id", args.sessionId);
-  if (item.stock_qty !== null) {
-    await sb.from("menu_items").update({ stock_qty: Math.max(0, item.stock_qty - args.qty) }).eq("id", args.menuItemId);
+
+  const orderId = newId();
+  const { data: existing } = await sb.from("session_food_orders").select("id").eq("id", orderId).maybeSingle();
+  const isNew = !existing;
+
+  const { data: created, error: foodError } = await sb
+    .from("session_food_orders")
+    .upsert(
+      {
+        id: orderId,
+        session_id: args.sessionId,
+        menu_item_id: args.menuItemId,
+        item_name_snapshot: item.name,
+        qty: args.qty,
+        unit_price_snapshot: item.price,
+      },
+      { onConflict: "id" },
+    )
+    .select("*")
+    .single();
+  if (foodError) return { error: foodError.message };
+
+  if (isNew && item.stock_qty !== null && item.stock_qty > 0) {
+    await sb.from("menu_items").update({ stock_qty: item.stock_qty - args.qty }).eq("id", args.menuItemId);
+  }
+
+  if (created) {
+    await sb.from("audit_logs").insert({
+      actor_id: ctx.profile.id,
+      action: "session.food_add",
+      entity_table: "session_food_orders",
+      entity_id: created.id,
+      old_value: null,
+      new_value: { session_id: args.sessionId, item: item.name, qty: args.qty, unit_price: item.price, offline_replay: true },
+    });
   }
   return { ok: "Food added." };
 }
 
 export async function closeSession(args: {
   sessionId: string;
-  discountType?: "flat" | "percent";
+  discountType?: "flat" | "percent" | null;
   discountValue?: number;
   discountReason?: string;
-  paymentMode?: Session["payment_mode"];
-  groupWith?: string[];
+  paymentMode?: "cash" | "upi" | "card" | "due";
+  amountPaidInput?: string;
 }): Promise<{ ok?: string; error?: string }> {
   const ctx = await getSessionContext();
   if (!ctx) return { error: "Not signed in." };
 
-  const dbSession = await getSessionById(args.sessionId);
-  if (!dbSession) return { error: "Session not found." };
-  if (dbSession.status === "completed" || dbSession.status === "cancelled") return { error: "Session is already closed." };
+  const session = await getSessionById(args.sessionId);
+  if (!session) return { error: "Session not found." };
+  if (session.status === "completed" || session.status === "cancelled") return { error: "Session is already closed." };
 
-  const discountType = args.discountType ?? "flat";
-  const discountValue = args.discountValue ?? 0;
-  const discountReason = args.discountReason ?? "";
+  const discountValue = Number(args.discountValue ?? 0);
+  const hourlyRate = Number(session.hourly_rate_snapshot ?? 0);
+  const startedAt = session.started_at;
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000));
+  // subtract paused time roughly
+  const pausedSeconds = Number(session.total_paused_seconds ?? 0);
+  const effectiveElapsed = Math.max(0, elapsedSeconds - pausedSeconds);
+
+  const closing = computeSessionBill({
+    elapsedSeconds: effectiveElapsed,
+    hourlyRate,
+    extraControllers: Number(session.extra_controllers ?? 0),
+    extraControllerRate: Number(session.extra_controller_rate_snapshot ?? 0),
+    foodSubtotal: Number(session.food_subtotal ?? 0),
+    discountType: discountValue > 0 ? (args.discountType ?? "flat") : null,
+    discountValue,
+  });
+
+  const finalTotal = closing.netPayable;
   const paymentMode = args.paymentMode ?? "cash";
-  const groupWith = args.groupWith ?? [];
-
-  const groupId = groupWith.length ? dbSession.group_id ?? `grp-${Date.now()}` : dbSession.group_id;
-
-  const all = await listSessions();
-  const selected = all.filter((s) => groupWith.includes(s.id));
-  const groupMembers: Session[] = groupWith.length ? [dbSession, ...selected] : [];
+  const paidNow =
+    paymentMode === "due"
+      ? 0
+      : (args.amountPaidInput ?? "").trim() === ""
+        ? finalTotal
+        : Math.max(0, Number(args.amountPaidInput) || 0);
+  const splits = paidNow > 0 ? [{ mode: paymentMode, amount: paidNow }] : [];
 
   if (currentMode() === "demo") {
     const db = demoDb();
-    const closeSingle = (target: Session, isPayer: boolean, now: string, groupTotal?: number) => {
-      const charges = computeCharges({ ...target, actual_end_at: now, discount_type: discountType, discount_value: discountValue }, Date.parse(now));
-      const paid = isPayer ? (groupTotal ?? charges.net) : 0;
-      const row = db.sessions.find((x) => x.id === target.id);
-      if (!row) return;
-      row.actual_end_at = now;
-      row.status = "completed";
-      if (isPayer) {
-        row.discount_type = discountType;
-        row.discount_value = discountValue;
-        row.discount_reason = discountReason || null;
-        row.payment_mode = paymentMode;
-      }
-      row.gaming_subtotal = charges.gaming + charges.controllers;
-      row.food_subtotal = charges.food;
-      row.final_total = charges.net;
-      row.amount_paid = paid;
-      row.closed_by = ctx.profile.id;
-      row.group_id = groupId;
-    };
-    if (groupMembers.length) {
-      const now = NOW();
-      const groupTotal = groupMembers.reduce((sum, s) => {
-        const c = computeCharges({ ...s, actual_end_at: now, discount_type: discountType, discount_value: discountValue }, Date.parse(now));
-        return sum + c.net;
-      }, 0);
-      for (const s of groupMembers) closeSingle(s, s.id === args.sessionId, now, s.id === args.sessionId ? groupTotal : undefined);
-      return { ok: `Group of ${groupMembers.length} sessions closed.` };
-    }
-    closeSingle(dbSession, true, NOW());
+    const row = db.sessions.find((x) => x.id === args.sessionId);
+    if (!row) return { error: "Session not found." };
+    row.status = "completed";
+    row.actual_end_at = NOW();
+    row.paused_at = null;
+    row.discount_type = discountValue > 0 ? (args.discountType ?? "flat") : null;
+    row.discount_value = discountValue;
+    row.discount_reason = (args.discountReason ?? "").trim() || null;
+    row.gaming_subtotal = closing.gamingSubtotal;
+    row.food_subtotal = closing.foodSubtotal;
+    row.final_total = finalTotal;
+    row.amount_paid = paidNow;
+    row.payment_splits = splits as any;
+    row.closed_by = ctx.profile.id;
     return { ok: "Session closed." };
   }
 
   const sb = supabase!;
-  const closeSingle = async (target: Session, isPayer: boolean, now: string, groupTotal?: number) => {
-    const charges = computeCharges({ ...target, actual_end_at: now, discount_type: discountType, discount_value: discountValue }, Date.parse(now));
-    const paid = isPayer ? (groupTotal ?? charges.net) : 0;
-    const update: Record<string, unknown> = {
-      actual_end_at: now,
-      status: "completed",
-      gaming_subtotal: charges.gaming + charges.controllers,
-      food_subtotal: charges.food,
-      final_total: charges.net,
-      amount_paid: paid,
-      closed_by: ctx.profile.id,
-      group_id: groupId,
-    };
-    if (isPayer) {
-      update.discount_type = discountType;
-      update.discount_value = discountValue;
-      update.discount_reason = discountReason || null;
-      update.payment_mode = paymentMode;
-    }
-    await sb.from("sessions").update(update).eq("id", target.id);
-  };
+  await sb.from("session_game_events").update({ ended_at: NOW() }).eq("session_id", args.sessionId).is("ended_at", null);
 
-  if (groupMembers.length) {
-    const now = NOW();
-    const groupTotal = groupMembers.reduce((sum, s) => {
-      const c = computeCharges({ ...s, actual_end_at: now, discount_type: discountType, discount_value: discountValue }, Date.parse(now));
-      return sum + c.net;
-    }, 0);
-    for (const s of groupMembers) {
-      await closeSingle(s, s.id === args.sessionId, now, s.id === args.sessionId ? groupTotal : undefined);
-    }
-    return { ok: `Group of ${groupMembers.length} sessions closed.` };
-  }
-  await closeSingle(dbSession, true, NOW());
+  const { error: closeError } = await sb
+    .from("sessions")
+    .update({
+      status: "completed",
+      actual_end_at: NOW(),
+      paused_at: null,
+      discount_type: discountValue > 0 ? (args.discountType ?? "flat") : null,
+      discount_value: discountValue,
+      discount_reason: (args.discountReason ?? "").trim() || null,
+      gaming_subtotal: closing.gamingSubtotal,
+      food_subtotal: closing.foodSubtotal,
+      final_total: finalTotal,
+      amount_paid: paidNow,
+      payment_splits: splits,
+      closed_by: ctx.profile.id,
+    })
+    .eq("id", args.sessionId);
+  if (closeError) return { error: closeError.message };
+
+  await sb.from("audit_logs").insert({
+    actor_id: ctx.profile.id,
+    action: discountValue > 0 ? "session.checkout_with_discount" : "session.checkout",
+    entity_table: "sessions",
+    entity_id: args.sessionId,
+    old_value: { status: "active" },
+    new_value: { status: "completed", offline_replay: true },
+  });
+
   return { ok: "Session closed." };
 }

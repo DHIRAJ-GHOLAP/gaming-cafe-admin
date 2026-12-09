@@ -41,12 +41,11 @@ export async function getSessionContext(): Promise<{ mode: "supabase" | "demo"; 
         max_discount_percent: 0,
         can_apply_discount: false,
         is_active: false,
-        email: user.email,
         created_at: new Date().toISOString(),
       },
     };
   }
-  return { mode: "supabase", profile: { ...profile, email: user.email } };
+  return { mode: "supabase", profile };
 }
 
 export async function signIn(email: string, password: string) {
