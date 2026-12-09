@@ -206,6 +206,8 @@ export function SessionDrawer({
       return;
     }
 
+    const clientSessionId = crypto.randomUUID();
+
     await run(
       async () => {
       // Two counters could otherwise start two live sessions on one station.
@@ -232,8 +234,10 @@ export function SessionDrawer({
 
       const { data: inserted, error: insertError } = await supabase
         .from('sessions')
-        .insert({
-          station_id: station.id,
+        .upsert(
+          {
+            id: clientSessionId,
+            station_id: station.id,
           customer_phone: cleanPhone,
           hourly_rate_snapshot: rate,
           extra_controllers: pads,
@@ -242,7 +246,7 @@ export function SessionDrawer({
           game_ids: gameIds,
           status: 'active',
           created_by: profile.id,
-        })
+        }, { onConflict: 'id' })
         .select('id, started_at')
         .single();
       throwOn(insertError);
@@ -288,7 +292,7 @@ export function SessionDrawer({
       onClose();
     }, {
       kind: 'session.start',
-      payload: { phone, name, minutes, gameIds, pads, profileId: profile.id },
+      payload: { sessionId: clientSessionId, phone, name, minutes, gameIds, pads, profileId: profile.id },
     });
   }
 
@@ -427,16 +431,21 @@ export function SessionDrawer({
 
   async function handleAddFood(item: MenuItem) {
     if (!session) return;
+    const clientOrderId = crypto.randomUUID();
     await run(async () => {
       const { data: created, error: foodError } = await supabase
         .from('session_food_orders')
-        .insert({
-          session_id: session.id,
-          menu_item_id: item.id,
-          item_name_snapshot: item.name,
-          qty: 1,
-          unit_price_snapshot: item.price,
-        })
+        .upsert(
+          {
+            id: clientOrderId,
+            session_id: session.id,
+            menu_item_id: item.id,
+            item_name_snapshot: item.name,
+            qty: 1,
+            unit_price_snapshot: item.price,
+          },
+          { onConflict: 'id' }
+        )
         .select('*')
         .single<SessionFoodOrder>();
       throwOn(foodError);
@@ -462,7 +471,7 @@ export function SessionDrawer({
           },
         });
       }
-    }, { kind: 'session.food_add', payload: { sessionId: session.id, itemId: item.id, itemName: item.name, price: item.price, stockQty: item.stock_qty, profileId: profile.id } });
+    }, { kind: 'session.food_add', payload: { orderId: clientOrderId, sessionId: session.id, itemId: item.id, itemName: item.name, price: item.price, stockQty: item.stock_qty, profileId: profile.id } });
   }
 
   async function handleRemoveFood(orderId: string) {

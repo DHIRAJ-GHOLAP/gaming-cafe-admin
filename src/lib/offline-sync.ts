@@ -20,8 +20,10 @@ registerProcessor('session.start', async (action: QueuedAction) => {
   if (customerError) throw customerError;
   const { data: inserted, error: insertError } = await supabase
     .from('sessions')
-    .insert({
-      station_id: p.stationId ?? null,
+    .upsert(
+      {
+        id: p.sessionId,
+        station_id: p.stationId ?? null,
       customer_phone: cleanPhone,
       hourly_rate_snapshot: rate,
       extra_controllers: p.pads ?? 0,
@@ -30,7 +32,9 @@ registerProcessor('session.start', async (action: QueuedAction) => {
       game_ids: p.gameIds ?? [],
       status: 'active',
       created_by: p.profileId,
-    })
+      },
+      { onConflict: 'id' }
+    )
     .select('id, started_at')
     .single();
   if (insertError) throw insertError;
@@ -166,19 +170,29 @@ registerProcessor('session.transfer', async (action: QueuedAction) => {
 registerProcessor('session.food_add', async (action: QueuedAction) => {
   const p = action.payload as any; // eslint-disable-line @typescript-eslint/no-explicit-any
   const supabase = client();
+  const { data: existing } = await supabase
+    .from('session_food_orders')
+    .select('id')
+    .eq('id', p.orderId)
+    .maybeSingle();
+  const isNew = !existing;
   const { data: created, error: foodError } = await supabase
     .from('session_food_orders')
-    .insert({
-      session_id: p.sessionId,
-      menu_item_id: p.itemId,
+    .upsert(
+      {
+        id: p.orderId,
+        session_id: p.sessionId,
+        menu_item_id: p.itemId,
       item_name_snapshot: p.itemName,
       qty: 1,
       unit_price_snapshot: p.price,
-    })
+      },
+      { onConflict: 'id' }
+    )
     .select('*')
     .single();
   if (foodError) throw foodError;
-  if (p.stockQty !== null && p.stockQty > 0) {
+  if (isNew && p.stockQty !== null && p.stockQty > 0) {
     await supabase
       .from('menu_items')
       .update({ stock_qty: p.stockQty - 1 })
