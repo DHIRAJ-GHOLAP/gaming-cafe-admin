@@ -38,6 +38,9 @@ export function StaffTab({
     can_apply_discount: true,
   });
   const [creating, setCreating] = useState(false);
+  const [passwordDrafts, setPasswordDrafts] = useState<Record<string, string>>({});
+  const [passwordOpenId, setPasswordOpenId] = useState<string | null>(null);
+  const [savingPasswordId, setSavingPasswordId] = useState<string | null>(null);
 
   async function handleCreateStaff(e: React.FormEvent) {
     e.preventDefault();
@@ -100,6 +103,35 @@ export function StaffTab({
 
     onChange(profiles.map((p) => (p.id === data.id ? data : p)));
     onNotice(`Updated permissions for ${data.full_name}.`);
+  }
+
+  async function handlePasswordReset(profileId: string) {
+    const password = (passwordDrafts[profileId] ?? '').trim();
+    if (password.length < 8) {
+      onNotice('New password must be at least 8 characters.', true);
+      return;
+    }
+
+    setSavingPasswordId(profileId);
+    try {
+      const res = await fetch('/api/staff/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile_id: profileId, password }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        onNotice(json?.error || 'Could not change the password.', true);
+        return;
+      }
+      setPasswordDrafts((drafts) => ({ ...drafts, [profileId]: '' }));
+      setPasswordOpenId(null);
+      onNotice('Password updated. Share the new password with the staff member.');
+    } catch {
+      onNotice('Network error while changing the password.', true);
+    } finally {
+      setSavingPasswordId(null);
+    }
   }
 
   return (
@@ -265,11 +297,49 @@ export function StaffTab({
                     type="button"
                     size="sm"
                     variant="outline"
+                    onClick={() =>
+                      setPasswordOpenId(passwordOpenId === p.id ? null : p.id)
+                    }
+                  >
+                    Password
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
                     onClick={() => handleSaveProfile(p)}
                   >
                     <Save className="h-3.5 w-3.5 text-emerald-400" /> Save
                   </Button>
                 </div>
+
+                {passwordOpenId === p.id && (
+                  <div className="md:col-span-12 flex flex-wrap items-end gap-2 border-t border-zinc-800 pt-3">
+                    <div className="space-y-1 flex-1 min-w-[12rem]">
+                      <Label>New password for {p.full_name || 'this staff member'}</Label>
+                      <Input
+                        type="password"
+                        minLength={8}
+                        placeholder="At least 8 characters"
+                        value={passwordDrafts[p.id] ?? ''}
+                        onChange={(e) =>
+                          setPasswordDrafts((drafts) => ({
+                            ...drafts,
+                            [p.id]: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={savingPasswordId === p.id}
+                      onClick={() => handlePasswordReset(p.id)}
+                    >
+                      {savingPasswordId === p.id ? 'Saving...' : 'Set password'}
+                    </Button>
+                  </div>
+                )}
               </div>
             );
           })}

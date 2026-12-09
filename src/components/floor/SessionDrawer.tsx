@@ -10,6 +10,7 @@ import {
   resolvePricingSettings,
 } from '@/lib/billing';
 import { validateDiscountForStaff } from '@/lib/permissions';
+import { tierRankLabel } from '@/lib/loyalty';
 import {
   enqueue,
   isNetworkError,
@@ -61,6 +62,7 @@ interface SessionDrawerProps {
   onChanged: () => void;
   stations?: Station[];
   sessionByStation?: Map<string, Session>;
+  customers?: Customer[];
 }
 
 export function SessionDrawer({
@@ -82,6 +84,7 @@ export function SessionDrawer({
   onChanged,
   stations = [],
   sessionByStation = new Map(),
+  customers = [],
 }: SessionDrawerProps) {
   const supabase = useMemo(() => createClient(), []);
   const [view, setView] = useState<View>('session');
@@ -97,6 +100,8 @@ export function SessionDrawer({
   const [minutes, setMinutes] = useState(60);
   const [gameIds, setGameIds] = useState<string[]>([]);
   const [pads, setPads] = useState(0);
+  const [playType, setPlayType] = useState<'single' | 'multi'>('single');
+  const [lookupVisits, setLookupVisits] = useState<number | null>(null);
 
   // Rows added or removed from this drawer render immediately, so the bill never
   // lags behind a write while the parent's realtime refresh is in flight.
@@ -730,7 +735,34 @@ export function SessionDrawer({
     .map((gid) => gamesMap.get(gid))
     .filter((g): g is GameCatalogItem => Boolean(g));
 
-  const canBillControllers = Number(station.extra_controller_rate) > 0;
+  const extraControllerRate = resolvePricingSettings(settings).extra_controller_hourly_rate;
+  const canBillControllers = extraControllerRate > 0;
+
+  const customersByPhone = useMemo(
+    () => new Map(customers.map((c) => [c.phone, c])),
+    [customers]
+  );
+
+  // When a known 10-digit phone is typed, show that customer's visit history.
+  useEffect(() => {
+    const clean = phone.replace(/\D/g, '');
+    if (clean.length !== 10) {
+      setLookupVisits(null);
+      return;
+    }
+    let cancelled = false;
+    supabase
+      .from('sessions')
+      .select('id', { count: 'exact', head: true })
+      .eq('customer_phone', clean)
+      .eq('status', 'completed')
+      .then(({ count }) => {
+        if (!cancelled) setLookupVisits(count ?? 0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [phone, supabase]);
 
   return (
     <>
@@ -778,7 +810,14 @@ export function SessionDrawer({
                   inputMode="numeric"
                   placeholder="10 digits"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setPhone(next);
+                    const clean = next.replace(/\D/g, '');
+                    const known =
+                      clean.length === 10 ? customersByPhone.get(clean) : undefined;
+                    if (known?.name) setName(known.name);
+                  }}
                   className="font-mono tabular-nums"
                   required
                 />
@@ -793,6 +832,12 @@ export function SessionDrawer({
                 />
               </div>
             </div>
+
+            {lookupVisits !== null && lookupVisits > 0 && (
+              <p className="text-[11px] text-emerald-300">
+                Returning customer · {tierRankLabel(lookupVisits)}
+              </p>
+            )}
 
             <div className="space-y-2">
               <Label>Duration</Label>
@@ -815,9 +860,41 @@ export function SessionDrawer({
               </div>
             </div>
 
+            {canBillControllers && (
+              <div className="space-y-2">
+                <Label>Playing type</Label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { key: 'single' as const, label: 'Single player', hint: '1 player' },
+                    { key: 'multi' as const, label: 'Multiplayer', hint: '2+ players' },
+                  ].map((option) => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      onClick={() => {
+                        setPlayType(option.key);
+                        setPads(option.key === 'multi' ? Math.max(1, pads) : 0);
+                      }}
+                      className={cn(
+                        'rounded-md border px-2.5 py-1.5 text-left text-[11px] transition-colors cursor-pointer',
+                        playType === option.key
+                          ? 'border-[#5a5a63] text-zinc-100'
+                          : 'border-[#1e1e22] text-zinc-500 hover:text-zinc-200'
+                      )}
+                    >
+                      <span className="block">{option.label}</span>
+                      <span className="block text-[10px] text-zinc-600">
+                        {option.hint}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {games.length > 0 && (
               <div className="space-y-2">
-                <Label>Games</Label>
+                <Label>Game</Label>
                 <div className="flex flex-wrap gap-1.5">
                   {games
                     .filter((g) => g.is_active)
@@ -829,9 +906,7 @@ export function SessionDrawer({
                           type="button"
                           onClick={() =>
                             setGameIds((prev) =>
-                              prev.includes(game.id)
-                                ? prev.filter((id) => id !== game.id)
-                                : [...prev, game.id]
+                              prev.includes(game.id) ? [] : [game.id]
                             )
                           }
                           className={cn(
@@ -854,20 +929,20 @@ export function SessionDrawer({
               </div>
             )}
 
-            {canBillControllers && (
+            {canBillControllers && playType === 'multi' && (
               <div className="space-y-2">
-                <Label>Extra controllers</Label>
+                <Label>Players ({pads + 1})</Label>
                 <div className="flex items-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setPads((p) => Math.max(0, p - 1))}
+                    onClick={() => setPads((p) => Math.max(1, p - 1))}
                   >
                     &minus;
                   </Button>
                   <span className="w-8 text-center font-mono text-sm tabular-nums text-zinc-100">
-                    {pads}
+                    {pads + 1}
                   </span>
                   <Button
                     type="button"
@@ -878,8 +953,7 @@ export function SessionDrawer({
                     +
                   </Button>
                   <span className="text-[11px] text-zinc-500 tabular-nums">
-                    {formatCurrency(Number(station.extra_controller_rate), currencySymbol)}
-                    /hr each
+                    {formatCurrency(extraControllerRate, currencySymbol)}/hr each
                   </span>
                 </div>
               </div>

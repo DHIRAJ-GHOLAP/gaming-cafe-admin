@@ -6,6 +6,7 @@ import {
   CustomerDirectory,
   type CustomerRow,
 } from '@/components/customers/CustomerDirectory';
+import { getLoyaltyTier } from '@/lib/loyalty';
 import type {
   CafeSettings,
   Customer,
@@ -79,8 +80,7 @@ async function CustomersContent() {
       seconds: closed.reduce((sum, s) => sum + sessionSeconds(s), 0),
       spend,
       dues: Math.max(0, Math.round(spend - paid)),
-      loyaltyTier:
-        closed.length >= 10 ? 'Gold' : closed.length >= 3 ? 'Silver' : 'Bronze',
+      loyaltyTier: getLoyaltyTier(closed.length),
       loyaltyPoints: Math.floor(spend / 10),
       active: history.some((s) => s.status === 'active' || s.status === 'paused'),
       lastVisitAt: history[0]?.started_at ?? null,

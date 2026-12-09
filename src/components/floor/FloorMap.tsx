@@ -308,6 +308,7 @@ export function FloorMap({
           currencySymbol={settings.currency_symbol}
           cafeName={settings.cafe_name}
           settings={settings}
+          customers={customers}
           gstNumber={settings.gst_number}
           gstRate={settings.gst_rate}
           nowMs={nowMs}

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { cn, formatCurrency } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { createClient } from '@/lib/supabase/client';
+import type { LoyaltyTier } from '@/lib/loyalty';
 import type { SessionStatus } from '@/types/database';
 
 export interface CustomerHistoryEntry {
@@ -25,7 +26,7 @@ export interface CustomerRow {
   spend: number;
   dues: number;
   active: boolean;
-  loyaltyTier: 'Bronze' | 'Silver' | 'Gold';
+  loyaltyTier: LoyaltyTier;
   loyaltyPoints: number;
   lastVisitAt: string | null;
   history: CustomerHistoryEntry[];
@@ -178,11 +179,13 @@ export function CustomerDirectory({ rows, currencySymbol }: CustomerDirectoryPro
                             ? 'border-amber-500/40 text-amber-300'
                             : row.loyaltyTier === 'Silver'
                               ? 'border-zinc-400/40 text-zinc-300'
-                              : 'border-orange-700/40 text-orange-400'
+                              : row.loyaltyTier === 'Bronze'
+                                ? 'border-orange-700/40 text-orange-400'
+                                : 'border-zinc-700/40 text-zinc-500'
                         )}
-                        title={`${row.loyaltyPoints} points`}
+                        title={`${row.visits} visits · ${row.loyaltyPoints} points`}
                       >
-                        {row.loyaltyTier}
+                        {row.loyaltyTier} · {row.visits}
                       </span>
                     </span>
                     <span className="block font-mono text-[11px] tabular-nums text-zinc-500">

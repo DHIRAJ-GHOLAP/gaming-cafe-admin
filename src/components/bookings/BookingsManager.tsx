@@ -494,7 +494,14 @@ export function BookingsManager({
               inputMode="numeric"
               placeholder="10 digits"
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setPhone(next);
+                const clean = next.replace(/\D/g, '');
+                const known =
+                  clean.length === 10 ? customerNames.get(clean) : null;
+                if (known) setName(known);
+              }}
               className="font-mono tabular-nums"
               required
             />
