@@ -68,7 +68,11 @@ export interface ControllerEventLike {
 }
 
 /** Active seconds for each extra player, clipped to the session window.
- *  A player is billed from the time they join until they are removed. */
+ *  A player is billed from the time they join until they are removed.
+ *
+ *  The cap applies to each player, never to the sum: two players who play at
+ *  the same time each pay for that time. Capping the sum would charge only one
+ *  of them. */
 export function computeControllerSeconds(params: {
   events: ControllerEventLike[];
   sessionStartMs: number;
@@ -85,10 +89,12 @@ export function computeControllerSeconds(params: {
       params.effectiveEndMs,
       event.ended_at ? new Date(event.ended_at).getTime() : params.effectiveEndMs
     );
-    if (end > start) total += Math.floor((end - start) / 1000);
-  }
-  if (params.maxSeconds !== undefined) {
-    total = Math.min(total, Math.max(0, params.maxSeconds));
+    if (end <= start) continue;
+    let seconds = Math.floor((end - start) / 1000);
+    if (params.maxSeconds !== undefined) {
+      seconds = Math.min(seconds, Math.max(0, params.maxSeconds));
+    }
+    total += seconds;
   }
   return total;
 }
