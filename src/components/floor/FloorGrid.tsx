@@ -543,6 +543,8 @@ export function FloorGrid({
           nowMs={nowMs}
           onClose={() => setSelectedStation(null)}
           onChanged={() => refreshFloorRef.current()}
+          stations={stations}
+          sessionByStation={sessionByStation}
         />
       )}
     </div>

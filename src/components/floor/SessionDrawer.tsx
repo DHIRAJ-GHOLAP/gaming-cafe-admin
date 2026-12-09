@@ -47,6 +47,8 @@ interface SessionDrawerProps {
   nowMs: number;
   onClose: () => void;
   onChanged: () => void;
+  stations?: Station[];
+  sessionByStation?: Map<string, Session>;
 }
 
 export function SessionDrawer({
@@ -62,9 +64,13 @@ export function SessionDrawer({
   nowMs,
   onClose,
   onChanged,
+  stations = [],
+  sessionByStation = new Map(),
 }: SessionDrawerProps) {
   const supabase = useMemo(() => createClient(), []);
   const [view, setView] = useState<View>('session');
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferTarget, setTransferTarget] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -248,6 +254,26 @@ export function SessionDrawer({
         })
         .eq('id', session.id);
       throwOn(resumeError);
+    });
+  }
+
+  async function handleTransfer() {
+    if (!session || !transferTarget) return;
+    const target = stations.find((s) => s.id === transferTarget);
+    if (!target) return;
+    if (sessionByStation.has(target.id)) {
+      setError('Target station is occupied.');
+      return;
+    }
+    await run(async () => {
+      const { error: transferError } = await supabase
+        .from('sessions')
+        .update({ station_id: target.id })
+        .eq('id', session.id);
+      throwOn(transferError);
+      setTransferOpen(false);
+      setTransferTarget('');
+      onClose();
     });
   }
 
@@ -684,7 +710,93 @@ export function SessionDrawer({
                   >
                     {session.status === 'paused' ? 'Resume' : 'Pause'}
                   </Button>
+                  {stations.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="flex-1"
+                      disabled={busy}
+                      onClick={() => setTransferOpen((v) => !v)}
+                    >
+                      Transfer
+                    </Button>
+                  )}
                 </div>
+
+                {transferOpen && (
+                  <div className="space-y-2 border border-[#1e1e22] rounded-md p-3">
+                    <Label>Move to station</Label>
+                    <Select
+                      value={transferTarget}
+                      onChange={(e) => setTransferTarget(e.target.value)}
+                    >
+                      <option value="">Select…</option>
+                      {stations
+                        .filter((s) => s.id !== station.id && !sessionByStation.has(s.id))
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            #{String(s.slot_number).padStart(2, '0')} {s.name}
+                          </option>
+                        ))}
+                    </Select>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy || !transferTarget}
+                        onClick={handleTransfer}
+                      >
+                        {busy ? 'Moving…' : 'Confirm transfer'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setTransferOpen(false);
+                          setTransferTarget('');
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {activeGames.length > 0 && (
+                  <div className="space-y-2 border-t border-[#1e1e22] pt-4">
+                    <Label>Game activity</Label>
+                    <ul className="space-y-1.5">
+                      {activeGames.map((g, idx) => (
+                        <li
+                          key={g.id}
+                          className="flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="flex items-center gap-2 truncate text-zinc-200">
+                            <span
+                              className={cn(
+                                'h-1.5 w-1.5 rounded-full',
+                                idx === 0 ? 'bg-emerald-400' : 'bg-zinc-600'
+                              )}
+                            />
+                            {g.title}
+                            {idx === 0 && (
+                              <span className="text-[10px] text-emerald-300">
+                                (now playing)
+                              </span>
+                            )}
+                          </span>
+                          <span className="font-mono tabular-nums text-zinc-500">
+                            {formatCurrency(Number(g.hourly_rate), currencySymbol)}/hr
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[10px] text-zinc-600">
+                      Total played: {formatDurationClock(timer?.elapsedSeconds ?? 0)}
+                    </p>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <Label>Extend</Label>

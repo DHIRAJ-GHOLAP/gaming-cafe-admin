@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutGrid,
+  Map,
   CalendarClock,
   Users,
   Megaphone,
@@ -28,6 +29,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Floor', icon: LayoutGrid },
+  { href: '/floor-map', label: 'Floor Map', icon: Map },
   { href: '/bookings', label: 'Bookings', icon: CalendarClock, ownerOnly: true },
   { href: '/customers', label: 'Customers', icon: Users },
   { href: '/announcements', label: 'Announcements', icon: Megaphone, ownerOnly: true },
