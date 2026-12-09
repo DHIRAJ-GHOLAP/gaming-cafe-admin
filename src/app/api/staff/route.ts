@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { checkRateLimit } from '@/lib/rate-limit';
 import type { Profile } from '@/types/database';
 
 const createStaffSchema = z.object({
@@ -37,6 +38,17 @@ async function requireOwner() {
 }
 
 export async function POST(request: Request) {
+  // Basic per-IP rate limit to blunt brute-force / abuse of account creation.
+  const forwarded = request.headers.get('x-forwarded-for') || '';
+  const ip = forwarded.split(',')[0].trim() || request.headers.get('cf-connecting-ip') || 'unknown';
+  const rl = checkRateLimit(`staff:${ip}`, 10, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Try again later.' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+    );
+  }
+
   // Reject cross-site form posts even though the session cookie is SameSite.
   const origin = request.headers.get('origin');
   if (origin) {

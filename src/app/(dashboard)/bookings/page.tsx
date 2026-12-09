@@ -28,9 +28,9 @@ async function BookingsContent() {
       supabase.from('customers').select('phone, name').returns<Pick<Customer, 'phone' | 'name'>[]>(),
       supabase
         .from('cafe_settings')
-        .select('cafe_name, default_booking_reminder')
+        .select('cafe_name, default_booking_reminder, whatsapp_cloud_enabled')
         .eq('id', 1)
-        .single<Pick<CafeSettings, 'cafe_name' | 'default_booking_reminder'>>(),
+        .single<Pick<CafeSettings, 'cafe_name' | 'default_booking_reminder' | 'whatsapp_cloud_enabled'>>(),
     ]);
 
   const today = new Date();
@@ -52,6 +52,7 @@ async function BookingsContent() {
       }
       cafeName={settings?.cafe_name ?? 'Multiverse'}
       todayDate={todayDate}
+      whatsappCloudEnabled={settings?.whatsapp_cloud_enabled ?? false}
     />
   );
 }

@@ -28,6 +28,7 @@ interface BookingsManagerProps {
   defaultReminder: string;
   cafeName: string;
   todayDate: string;
+  whatsappCloudEnabled?: boolean;
 }
 
 export function BookingsManager({
@@ -37,6 +38,7 @@ export function BookingsManager({
   defaultReminder,
   cafeName,
   todayDate,
+  whatsappCloudEnabled = false,
 }: BookingsManagerProps) {
   const supabase = useMemo(() => createClient(), []);
   const [bookings, setBookings] = useState<Booking[]>(initialBookings);
@@ -86,9 +88,9 @@ export function BookingsManager({
     [bookings]
   );
 
-  function reminderLink(booking: Booking): string {
+  function reminderMessage(booking: Booking): string {
     const stationName = stationNames.get(booking.station_id) ?? 'Station';
-    const message = [
+    return [
       booking.custom_reminder || defaultReminder,
       '',
       `${stationName} · ${formatSlotDate(booking.start_time)} ${formatSlotTime(
@@ -96,7 +98,10 @@ export function BookingsManager({
       )}`,
       `— ${cafeName}`,
     ].join('\n');
-    return buildWhatsAppLink(booking.customer_phone, message);
+  }
+
+  function reminderLink(booking: Booking): string {
+    return buildWhatsAppLink(booking.customer_phone, reminderMessage(booking));
   }
 
   async function handleCreate(e: React.FormEvent) {
@@ -280,12 +285,67 @@ export function BookingsManager({
               href={reminderLink(booking)}
               target="_blank"
               rel="noreferrer"
-              onClick={() => {
-                if (!booking.whatsapp_sent) {
-                  void updateBooking(
-                    booking,
-                    { whatsapp_sent: true },
-                    'booking.whatsapp_sent'
+              onClick={async (e) => {
+                if (!whatsappCloudEnabled) {
+                  if (!booking.whatsapp_sent) {
+                    void updateBooking(
+                      booking,
+                      { whatsapp_sent: true },
+                      'booking.whatsapp_sent'
+                    );
+                  }
+                  return;
+                }
+                e.preventDefault();
+                try {
+                  const res = await fetch('/api/whatsapp/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      phone: booking.customer_phone,
+                      message: reminderMessage(booking),
+                    }),
+                  });
+                  const data = (await res.json().catch(() => ({}))) as {
+                    sent?: boolean;
+                    fallback?: boolean;
+                    error?: string;
+                  };
+                  if (data.sent) {
+                    if (!booking.whatsapp_sent) {
+                      void updateBooking(
+                        booking,
+                        { whatsapp_sent: true },
+                        'booking.whatsapp_sent'
+                      );
+                    }
+                    setNotice('WhatsApp reminder sent.');
+                  } else if (data.fallback) {
+                    window.open(
+                      reminderLink(booking),
+                      '_blank',
+                      'noopener,noreferrer'
+                    );
+                    if (!booking.whatsapp_sent) {
+                      void updateBooking(
+                        booking,
+                        { whatsapp_sent: true },
+                        'booking.whatsapp_sent'
+                      );
+                    }
+                  } else {
+                    setError(data.error || 'WhatsApp send failed.');
+                    window.open(
+                      reminderLink(booking),
+                      '_blank',
+                      'noopener,noreferrer'
+                    );
+                  }
+                } catch {
+                  window.open(
+                    reminderLink(booking),
+                    '_blank',
+                    'noopener,noreferrer'
                   );
                 }
               }}

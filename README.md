@@ -2,6 +2,14 @@
 
 A config-driven, real-time Gaming Cafe Operations & Admin web application built with **Next.js (App Router, TypeScript)**, **Tailwind CSS**, and **Supabase (PostgreSQL, Auth, Realtime, RLS)**.
 
+## Production notes
+
+- **Backups:** Supabase runs daily backups on the free tier; enable Point-in-Time Recovery on a paid plan before going live with real money.
+- **Restore:** re-run `supabase/migrations/001_initial_schema.sql`, then `002_security_hardening.sql`, then `003_phase5_grace_and_booking_owner.sql` in the SQL Editor, and restore data from a Supabase backup.
+- **Secrets:** `SUPABASE_SERVICE_ROLE_KEY`, `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_ID` are server-only. Set them with `npx wrangler secret put <NAME>` for the Worker; never commit them.
+- **Health check:** `GET /api/health` returns `{ status: "ok" }` when the database is reachable.
+- **WhatsApp:** with `WHATSAPP_TOKEN` + `WHATSAPP_PHONE_ID` set and `whatsapp_cloud_enabled` on in Settings, booking reminders send through the Meta Cloud API. Otherwise they open as one-tap wa.me links.
+
 ## Phase 1 Implemented
 - **Database Schema & RLS (`supabase/migrations/001_initial_schema.sql`):**
   - All 13 tables (`profiles`, `cafe_settings`, `stations`, `games_catalog`, `menu_items`, `customers`, `sessions`, `session_food_orders`, `bookings`, `expenses`, `balance_sheet_items`, `announcements`, `audit_logs`).
