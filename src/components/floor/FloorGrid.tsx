@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { drainQueue, pendingCount } from '@/lib/offline-queue';
+import '@/lib/offline-sync';
 import { cn } from '@/lib/utils';
 import { resolveStationVisualStatus } from '@/lib/billing';
 import { StationCard } from '@/components/floor/StationCard';
