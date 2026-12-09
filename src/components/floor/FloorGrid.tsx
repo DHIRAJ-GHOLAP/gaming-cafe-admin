@@ -582,6 +582,7 @@ export function FloorGrid({
           profile={profile}
           currencySymbol={settings.currency_symbol}
           cafeName={settings.cafe_name}
+          settings={settings}
           gstNumber={settings.gst_number}
           gstRate={settings.gst_rate}
           nowMs={nowMs}

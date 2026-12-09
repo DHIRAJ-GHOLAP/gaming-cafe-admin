@@ -10,16 +10,16 @@ export async function GET() {
       .eq('id', 1)
       .single();
     if (error) {
-      return NextResponse.json(
-        { status: 'degraded', db: 'error', message: error.message },
-        { status: 503 }
-      );
+      // Do not return database error text to unauthenticated callers.
+      console.error('health check: database error', error.message);
+      return NextResponse.json({ status: 'degraded', db: 'error' }, { status: 503 });
     }
     return NextResponse.json({ status: 'ok', db: 'ok' });
   } catch (err) {
-    return NextResponse.json(
-      { status: 'error', message: err instanceof Error ? err.message : 'unknown' },
-      { status: 500 }
+    console.error(
+      'health check: unexpected error',
+      err instanceof Error ? err.message : 'unknown'
     );
+    return NextResponse.json({ status: 'error' }, { status: 500 });
   }
 }

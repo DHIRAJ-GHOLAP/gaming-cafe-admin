@@ -9,6 +9,12 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { CafeSettings, Profile, StaffRole } from '@/types/database';
 
+/** Parse a rate input. 0 is a valid rate; only empty or invalid input falls back. */
+function toRate(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
 interface StaffTabProps {
   profiles: Profile[];
   currentUserId: string;
@@ -304,11 +310,11 @@ export function CafeDefaultsTab({
         gst_number: settings.gst_number?.trim() || null,
         gst_rate: Number(settings.gst_rate) || 0,
         // Pricing configuration (admin-tweakable hourly rates)
-        single_player_hourly_rate: Number(settings.single_player_hourly_rate) || 99,
-        multiplayer_hourly_rate: Number(settings.multiplayer_hourly_rate) || 90,
-        extra_controller_hourly_rate: Number(settings.extra_controller_hourly_rate) || 90,
-        special_game_hourly_rate: Number(settings.special_game_hourly_rate) || 149,
-        simulator_hourly_rate: Number(settings.simulator_hourly_rate) || 149,
+        single_player_hourly_rate: toRate(settings.single_player_hourly_rate, 99),
+        multiplayer_hourly_rate: toRate(settings.multiplayer_hourly_rate, 90),
+        extra_controller_hourly_rate: toRate(settings.extra_controller_hourly_rate, 90),
+        special_game_hourly_rate: toRate(settings.special_game_hourly_rate, 149),
+        simulator_hourly_rate: toRate(settings.simulator_hourly_rate, 149),
         updated_at: new Date().toISOString(),
       })
       .select()
@@ -451,7 +457,7 @@ export function CafeDefaultsTab({
                 <Input
                   type="number"
                   min={0}
-                  value={String(settings.single_player_hourly_rate)}
+                  value={String(settings.single_player_hourly_rate ?? 99)}
                   onChange={(e) =>
                     onChange({
                       ...settings,
@@ -465,7 +471,7 @@ export function CafeDefaultsTab({
                 <Input
                   type="number"
                   min={0}
-                  value={String(settings.multiplayer_hourly_rate)}
+                  value={String(settings.multiplayer_hourly_rate ?? 90)}
                   onChange={(e) =>
                     onChange({ ...settings, multiplayer_hourly_rate: Number(e.target.value) })
                   }
@@ -476,7 +482,7 @@ export function CafeDefaultsTab({
                 <Input
                   type="number"
                   min={0}
-                  value={String(settings.extra_controller_hourly_rate)}
+                  value={String(settings.extra_controller_hourly_rate ?? 90)}
                   onChange={(e) =>
                     onChange({
                       ...settings,
@@ -490,7 +496,7 @@ export function CafeDefaultsTab({
                 <Input
                   type="number"
                   min={0}
-                  value={String(settings.special_game_hourly_rate)}
+                  value={String(settings.special_game_hourly_rate ?? 149)}
                   onChange={(e) =>
                     onChange({
                       ...settings,
@@ -504,7 +510,7 @@ export function CafeDefaultsTab({
                 <Input
                   type="number"
                   min={0}
-                  value={String(settings.simulator_hourly_rate)}
+                  value={String(settings.simulator_hourly_rate ?? 149)}
                   onChange={(e) =>
                     onChange({ ...settings, simulator_hourly_rate: Number(e.target.value) })
                   }

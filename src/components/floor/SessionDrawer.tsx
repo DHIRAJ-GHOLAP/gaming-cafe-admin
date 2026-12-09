@@ -7,6 +7,7 @@ import {
   computeSessionBill,
   computeSessionTimer,
   resolveEffectiveHourlyRate,
+  resolvePricingSettings,
 } from '@/lib/billing';
 import { validateDiscountForStaff } from '@/lib/permissions';
 import {
@@ -17,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Receipt, type ReceiptData } from '@/components/floor/Receipt';
 import { Input, Label, Select } from '@/components/ui/input';
 import type {
+  CafeSettings,
   Customer,
   GameCatalogItem,
   MenuItem,
@@ -53,6 +55,7 @@ interface SessionDrawerProps {
   cafeName?: string;
   gstNumber?: string | null;
   gstRate?: number;
+  settings: CafeSettings;
   nowMs: number;
   onClose: () => void;
   onChanged: () => void;
@@ -73,6 +76,7 @@ export function SessionDrawer({
   cafeName = 'Multiverse',
   gstNumber = null,
   gstRate = 0,
+  settings,
   nowMs,
   onClose,
   onChanged,
@@ -110,17 +114,21 @@ export function SessionDrawer({
 
   const timer = session ? computeSessionTimer(session, nowMs) : null;
 
-  const activeGameRates = (session?.game_ids ?? [])
-    .map((gid) => Number(gamesMap.get(gid)?.hourly_rate || 0))
-    .filter((r) => r > 0);
-
   const selectedGameRates = gameIds
     .map((gid) => Number(gamesMap.get(gid)?.hourly_rate || 0))
     .filter((r) => r > 0);
 
+  // A running session keeps the rate saved at start. A new session is priced
+  // from the admin settings, the station and the chosen titles.
   const liveRate = session
-    ? resolveEffectiveHourlyRate(session.hourly_rate_snapshot, activeGameRates)
-    : resolveEffectiveHourlyRate(station.hourly_rate, selectedGameRates);
+    ? Number(session.hourly_rate_snapshot) || 0
+    : resolveEffectiveHourlyRate({
+        stationRate: station.hourly_rate,
+        titleRates: selectedGameRates,
+        extraControllers: pads,
+        stationCategory: station.category,
+        settings,
+      });
 
   const visibleFoodOrders = useMemo(() => {
     const base = foodOrders.filter((order) => !removedFoodIds.includes(order.id));
@@ -224,7 +232,13 @@ export function SessionDrawer({
         );
       }
 
-      const rate = resolveEffectiveHourlyRate(station.hourly_rate, selectedGameRates);
+      const rate = resolveEffectiveHourlyRate({
+        stationRate: station.hourly_rate,
+        titleRates: selectedGameRates,
+        extraControllers: pads,
+        stationCategory: station.category,
+        settings,
+      });
 
       const { error: customerError } = await supabase.from('customers').upsert(
         { phone: cleanPhone, ...(name.trim() ? { name: name.trim() } : {}) },
@@ -242,7 +256,7 @@ export function SessionDrawer({
           hourly_rate_snapshot: rate,
           extra_controllers: pads,
           extra_controller_rate_snapshot:
-            pads > 0 ? Number(station.extra_controller_rate) || 0 : 0,
+            pads > 0 ? resolvePricingSettings(settings).extra_controller_hourly_rate : 0,
           game_ids: gameIds,
           status: 'active',
           created_by: profile.id,

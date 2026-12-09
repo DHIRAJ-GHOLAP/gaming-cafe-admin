@@ -3,7 +3,6 @@
 import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
 import {
   computeSessionBill,
-  resolveEffectiveHourlyRate,
   resolveStationVisualStatus,
 } from '@/lib/billing';
 import type {
@@ -68,14 +67,10 @@ export function StationCard({
   );
   const style = STATUS_STYLES[status];
 
-  const titleRates =
-    activeSession?.game_ids
-      ?.map((gid) => Number(gamesMap.get(gid)?.hourly_rate || 0))
-      .filter((r) => r > 0) ?? [];
-
-  // Premium titles (GTA 6, God of War) bill at their own higher rate.
+  // The rate was fixed when the session started and saved in the snapshot.
+  // Re-resolving it here would change a running bill when rates are edited.
   const effectiveRate = activeSession
-    ? resolveEffectiveHourlyRate(activeSession.hourly_rate_snapshot, titleRates)
+    ? Number(activeSession.hourly_rate_snapshot) || 0
     : station.hourly_rate;
 
   const liveBill =

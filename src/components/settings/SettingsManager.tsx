@@ -85,8 +85,15 @@ export function SettingsManager({
           type="button"
           onClick={async () => {
             const res = await fetch('/api/export');
-            if (!res.ok) return;
-            const data = await res.json();
+            if (!res.ok) {
+              showNotice('Export failed. Owner access is required.', true);
+              return;
+            }
+            const data = await res.json().catch(() => null);
+            if (!data) {
+              showNotice('Export failed. The server sent no data.', true);
+              return;
+            }
             const blob = new Blob([JSON.stringify(data, null, 2)], {
               type: 'application/json',
             });

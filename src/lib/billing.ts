@@ -3,6 +3,7 @@ import type {
   DiscountType,
   FloorStationVisualStatus,
   Session,
+  StationCategory,
 } from '@/types/database';
 
 export interface SessionTimerSnapshot {
@@ -111,87 +112,104 @@ export function computeSessionBill(params: {
   };
 }
 
-/** Resolve the effective hourly rate based on session type and cafe settings.
- *  Uses cafe_settings pricing configuration for admin-tweakable rates.
- * 
- *  Pricing logic:
- *  - Single player: single_player_hourly_rate from settings
- *  - Multiplayer: multiplayer_hourly_rate from settings (per-session, billed at this rate)
- *  - Extra controllers: extra_controller_hourly_rate × number of extra controllers
- *  - Special games (GTA 6, God of War): special_game_hourly_rate overrides station rate
- *  - Simulators: simulator_hourly_rate (same as special games)
- * 
- *  The base rate is determined by the session's station category and game titles.
- *  Special games and simulators always use their dedicated rate, overriding the station rate.
- */
-export function resolveEffectiveHourlyRate(
-  stationRate: number,
-  titleRates: number[] = [],
-  settings?: {
-    single_player_hourly_rate: number;
-    multiplayer_hourly_rate: number;
-    extra_controller_hourly_rate: number;
-    special_game_hourly_rate: number;
-    simulator_hourly_rate: number;
-  }
-): number {
-  // If special game or simulator title rates are provided, use the maximum of those
-  // as they override the station rate entirely
-  const maxTitleRate = Math.max(
-    0,
-    ...titleRates.map((r) => Math.max(0, Number(r) || 0)),
-    settings?.special_game_hourly_rate || 0,
-    settings?.simulator_hourly_rate || 0
-  );
-
-  // Determine base rate based on session type:
-  // - If there are title rates (specific games attached), use the max title rate
-  // - Otherwise, use the station rate
-  const baseRate = titleRates.length > 0 ? maxTitleRate : stationRate;
-
-  // Return the effective rate: max of base rate and any configured special rates
-  return Math.max(baseRate, maxTitleRate, settings?.single_player_hourly_rate || 0, settings?.multiplayer_hourly_rate || 0);
+export interface PricingSettings {
+  single_player_hourly_rate: number;
+  multiplayer_hourly_rate: number;
+  extra_controller_hourly_rate: number;
+  special_game_hourly_rate: number;
+  simulator_hourly_rate: number;
 }
 
-/** Get the hourly rate for a session based on its type and configuration.
- *  This considers the session's status (single player vs multiplayer) and attached games.
+/** Fallback rates, used when the settings row has no value (e.g. before migration 010). */
+export const DEFAULT_PRICING: PricingSettings = {
+  single_player_hourly_rate: 99,
+  multiplayer_hourly_rate: 90,
+  extra_controller_hourly_rate: 90,
+  special_game_hourly_rate: 149,
+  simulator_hourly_rate: 149,
+};
+
+function toRate(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+/** Merge saved settings with defaults. Invalid values fall back; 0 stays 0 (free). */
+export function resolvePricingSettings(
+  settings?: Partial<PricingSettings> | null
+): PricingSettings {
+  return {
+    single_player_hourly_rate: toRate(
+      settings?.single_player_hourly_rate,
+      DEFAULT_PRICING.single_player_hourly_rate
+    ),
+    multiplayer_hourly_rate: toRate(
+      settings?.multiplayer_hourly_rate,
+      DEFAULT_PRICING.multiplayer_hourly_rate
+    ),
+    extra_controller_hourly_rate: toRate(
+      settings?.extra_controller_hourly_rate,
+      DEFAULT_PRICING.extra_controller_hourly_rate
+    ),
+    special_game_hourly_rate: toRate(
+      settings?.special_game_hourly_rate,
+      DEFAULT_PRICING.special_game_hourly_rate
+    ),
+    simulator_hourly_rate: toRate(
+      settings?.simulator_hourly_rate,
+      DEFAULT_PRICING.simulator_hourly_rate
+    ),
+  };
+}
+
+/** Pick the hourly rate for a new session.
+ *
+ *  Order of precedence:
+ *  1. Driving simulator station -> simulator_hourly_rate.
+ *  2. Extra controllers (multiplayer) -> multiplayer_hourly_rate, and each extra
+ *     controller adds extra_controller_hourly_rate per hour.
+ *  3. Otherwise -> single_player_hourly_rate.
+ *  4. A priced game title in games_catalog raises the rate to its own price.
+ *  5. A selected title with no catalog price uses special_game_hourly_rate.
+ *
+ *  When a settings value is missing, the station's own rate is the fallback.
+ *  The result is saved as hourly_rate_snapshot, so a later rate edit never
+ *  changes a running session.
  */
-export function getSessionHourlyRate(
-  session: Session,
-  settings: {
-    single_player_hourly_rate: number;
-    multiplayer_hourly_rate: number;
-    extra_controller_hourly_rate: number;
-    special_game_hourly_rate: number;
-    simulator_hourly_rate: number;
+export function resolveEffectiveHourlyRate(params: {
+  stationRate: number;
+  titleRates?: number[];
+  extraControllers?: number;
+  stationCategory?: StationCategory;
+  settings?: Partial<PricingSettings> | null;
+}): number {
+  const pricing = resolvePricingSettings(params.settings);
+  const stationRate = toRate(params.stationRate, 0);
+  const extraControllers = Math.max(0, Math.floor(toRate(params.extraControllers, 0)));
+  const rawTitleRates = params.titleRates ?? [];
+  const titleRates = rawTitleRates.map((r) => toRate(r, 0)).filter((r) => r > 0);
+
+  const configured =
+    params.stationCategory === 'driving_sim'
+      ? params.settings?.simulator_hourly_rate
+      : extraControllers > 0
+        ? params.settings?.multiplayer_hourly_rate
+        : params.settings?.single_player_hourly_rate;
+
+  let base =
+    configured === undefined || configured === null
+      ? stationRate
+      : toRate(configured, stationRate);
+
+  if (titleRates.length > 0) {
+    // A premium title (GTA 6, God of War) carries its own price and wins.
+    base = Math.max(base, ...titleRates);
+  } else if (rawTitleRates.length > 0) {
+    // The chosen title has no catalog price: bill it at the special game rate.
+    base = Math.max(base, pricing.special_game_hourly_rate);
   }
-): number {
-  // Check if session has special game titles attached
-  const hasSpecialGame = session.game_ids && session.game_ids.length > 0;
-  const hasSimulator = session.game_ids && session.game_ids.some(
-    (gid) => gid && /simulator|flight|racing|arcade/i.test(gid)
-  );
 
-  // If special game or simulator, use the special game rate
-  if (hasSpecialGame || hasSimulator) {
-    return Math.max(
-      0,
-      settings.special_game_hourly_rate,
-      settings.simulator_hourly_rate
-    );
-  }
-
-  // Determine if this is a multiplayer session
-  // Multiplayer sessions have extra_controllers > 0 or multiple players
-  const isMultiplayer = session.extra_controllers > 0 || (session.extra_controllers === undefined);
-
-  // Use the appropriate rate based on session type
-  if (isMultiplayer) {
-    return Math.max(0, settings.multiplayer_hourly_rate);
-  }
-
-  // Single player default rate
-  return Math.max(0, settings.single_player_hourly_rate);
+  return base;
 }
 
 /** Calculate extra controller charge based on the extra controller rate from settings. */

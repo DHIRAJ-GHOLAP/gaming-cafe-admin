@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
+import { checkRateLimit } from '@/lib/rate-limit';
 import type { Profile } from '@/types/database';
 
 const sendSchema = z.object({
@@ -24,6 +25,19 @@ async function requireOwner() {
 }
 
 export async function POST(request: Request) {
+  const forwarded = request.headers.get('x-forwarded-for') || '';
+  const ip =
+    forwarded.split(',')[0].trim() ||
+    request.headers.get('cf-connecting-ip') ||
+    'unknown';
+  const rl = checkRateLimit(`whatsapp:${ip}`, 20, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Try again later.' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+    );
+  }
+
   const profile = await requireOwner();
   if (!profile) {
     return NextResponse.json({ error: 'Forbidden: Owner only' }, { status: 403 });

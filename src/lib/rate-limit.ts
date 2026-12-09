@@ -4,6 +4,8 @@ interface Bucket {
 }
 
 const buckets = new Map<string, Bucket>();
+let lastPruneAt = 0;
+const PRUNE_INTERVAL_MS = 60_000;
 
 export function checkRateLimit(
   key: string,
@@ -11,6 +13,11 @@ export function checkRateLimit(
   windowMs: number
 ): { allowed: boolean; retryAfterSeconds: number } {
   const now = Date.now();
+  // Drop expired buckets so the map cannot grow without limit.
+  if (now - lastPruneAt > PRUNE_INTERVAL_MS) {
+    pruneRateLimitBuckets();
+    lastPruneAt = now;
+  }
   const bucket = buckets.get(key);
 
   if (!bucket || now >= bucket.resetAt) {
