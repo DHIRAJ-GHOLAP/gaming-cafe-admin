@@ -193,15 +193,15 @@ UPDATE cafe_settings SET cafe_name = 'Multiverse' WHERE id = 1 AND cafe_name = '
 INSERT INTO stations (slot_number, name, category, floor_zone, grid_order, hourly_rate, extra_controller_rate) VALUES
   (1, 'Simulator 1', 'driving_sim', 'right', 3, 199, 0),
   (2, 'Simulator 2', 'driving_sim', 'right', 4, 199, 0),
-  (3, 'PS5 · Right 1', 'ps5', 'right', 1, 99, 50),
-  (4, 'PS5 · Right 2', 'ps5', 'right', 2, 99, 50),
-  (5, 'PS5 · Left', 'ps5', 'left', 1, 99, 50),
+  (3, 'PS5 · Right 1', 'ps5', 'right', 1, 99, 90),
+  (4, 'PS5 · Right 2', 'ps5', 'right', 2, 99, 90),
+  (5, 'PS5 · Left', 'ps5', 'left', 1, 99, 90),
   (6, 'RC Play Area', 'rc_zone', 'left', 2, 99, 0)
 ON CONFLICT (slot_number) DO NOTHING;
 
 -- Premium titles carry their own hourly rate (base 99 matches the PS5 rate).
 INSERT INTO games_catalog (title, platform, hourly_rate) VALUES
-  ('GTA 6', 'PS5', 199),
+  ('GTA 6', 'PS5', 149),
   ('God of War', 'PS5', 199)
 ON CONFLICT (title) DO NOTHING;
 
