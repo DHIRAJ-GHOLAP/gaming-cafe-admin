@@ -101,24 +101,18 @@ export function StaffTab({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-sm uppercase tracking-wider text-zinc-300">
-            <UserPlus className="h-4 w-4 text-emerald-400" />
-            Create Staff Login (Requires SUPABASE_SERVICE_ROLE_KEY)
+            <UserPlus className="h-4 w-4 text-emerald-400" /> Create Staff Login (Requires SUPABASE_SERVICE_ROLE_KEY)
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <form
-            onSubmit={handleCreateStaff}
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
-          >
+          <form onSubmit={handleCreateStaff} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
             <div className="space-y-1">
               <Label>Full Name</Label>
               <Input
                 required
                 placeholder="Counter Staff"
                 value={form.full_name}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, full_name: e.target.value }))
-                }
+                onChange={(e) => setForm((f) => ({ ...f, full_name: e.target.value }))}
               />
             </div>
             <div className="space-y-1">
@@ -128,9 +122,7 @@ export function StaffTab({
                 required
                 placeholder="staff@cafe.in"
                 value={form.email}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, email: e.target.value }))
-                }
+                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
               />
             </div>
             <div className="space-y-1">
@@ -141,18 +133,14 @@ export function StaffTab({
                 required
                 placeholder="Min 6 chars"
                 value={form.password}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, password: e.target.value }))
-                }
+                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
               />
             </div>
             <div className="space-y-1">
               <Label>Role</Label>
               <Select
                 value={form.role}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, role: e.target.value as StaffRole }))
-                }
+                onChange={(e) => setForm((f) => ({ ...f, role: e.target.value as StaffRole }))}
               >
                 <option value="sub_admin">Sub-Admin</option>
                 <option value="owner">Owner</option>
@@ -165,26 +153,17 @@ export function StaffTab({
                 min={0}
                 max={100}
                 value={form.max_discount_percent}
-                onChange={(e) =>
-                  setForm((f) => ({
-                    ...f,
-                    max_discount_percent: e.target.value,
-                  }))
-                }
+                onChange={(e) => setForm((f) => ({ ...f, max_discount_percent: e.target.value }))}
               />
             </div>
-            <Button type="submit" disabled={creating}>
-              {creating ? 'Creating...' : 'Create Staff'}
-            </Button>
+            <Button type="submit" disabled={creating}> {creating ? 'Creating...' : 'Create Staff'} </Button>
           </form>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm uppercase tracking-wider text-zinc-300">
-            Staff &amp; Discount Caps ({profiles.length})
-          </CardTitle>
+          <CardTitle className="text-sm uppercase tracking-wider text-zinc-300">Staff & Discount Caps ({profiles.length})</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {profiles.map((p) => {
@@ -201,9 +180,7 @@ export function StaffTab({
                     onChange={(e) =>
                       onChange(
                         profiles.map((item) =>
-                          item.id === p.id
-                            ? { ...item, full_name: e.target.value }
-                            : item
+                          item.id === p.id ? { ...item, full_name: e.target.value } : item
                         )
                       )
                     }
@@ -217,9 +194,7 @@ export function StaffTab({
                     onChange={(e) =>
                       onChange(
                         profiles.map((item) =>
-                          item.id === p.id
-                            ? { ...item, role: e.target.value as StaffRole }
-                            : item
+                          item.id === p.id ? { ...item, role: e.target.value as StaffRole } : item
                         )
                       )
                     }
@@ -238,28 +213,20 @@ export function StaffTab({
                     onChange={(e) =>
                       onChange(
                         profiles.map((item) =>
-                          item.id === p.id
-                            ? {
-                                ...item,
-                                max_discount_percent: Number(e.target.value),
-                              }
-                            : item
+                          item.id === p.id ? { ...item, max_discount_percent: Number(e.target.value) } : item
                         )
                       )
                     }
                   />
                 </div>
-                <div className="md:col-span-2 flex items-center gap-2 pt-4">
+                <div className="md:col-span-3 flex items-center gap-2 pt-4">
                   <button
                     type="button"
                     onClick={() =>
                       onChange(
                         profiles.map((item) =>
                           item.id === p.id
-                            ? {
-                                ...item,
-                                can_apply_discount: !item.can_apply_discount,
-                              }
+                            ? { ...item, can_apply_discount: !item.can_apply_discount }
                             : item
                         )
                       )
@@ -278,9 +245,7 @@ export function StaffTab({
                     onClick={() =>
                       onChange(
                         profiles.map((item) =>
-                          item.id === p.id
-                            ? { ...item, is_active: !item.is_active }
-                            : item
+                          item.id === p.id ? { ...item, is_active: !item.is_active } : item
                         )
                       )
                     }
@@ -296,8 +261,7 @@ export function StaffTab({
                     variant="outline"
                     onClick={() => handleSaveProfile(p)}
                   >
-                    <Save className="h-3.5 w-3.5 text-emerald-400" />
-                    Save
+                    <Save className="h-3.5 w-3.5 text-emerald-400" /> Save
                   </Button>
                 </div>
               </div>
@@ -339,6 +303,12 @@ export function CafeDefaultsTab({
         whatsapp_cloud_enabled: settings.whatsapp_cloud_enabled,
         gst_number: settings.gst_number?.trim() || null,
         gst_rate: Number(settings.gst_rate) || 0,
+        // Pricing configuration (admin-tweakable hourly rates)
+        single_player_hourly_rate: Number(settings.single_player_hourly_rate) || 99,
+        multiplayer_hourly_rate: Number(settings.multiplayer_hourly_rate) || 90,
+        extra_controller_hourly_rate: Number(settings.extra_controller_hourly_rate) || 90,
+        special_game_hourly_rate: Number(settings.special_game_hourly_rate) || 149,
+        simulator_hourly_rate: Number(settings.simulator_hourly_rate) || 149,
         updated_at: new Date().toISOString(),
       })
       .select()
@@ -358,7 +328,7 @@ export function CafeDefaultsTab({
     <Card>
       <CardHeader>
         <CardTitle className="text-sm uppercase tracking-wider text-zinc-300">
-          Cafe Identity, Opening Balances &amp; WhatsApp Defaults
+          Cafe Identity, Opening Balances & WhatsApp Defaults
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -369,9 +339,7 @@ export function CafeDefaultsTab({
               <Input
                 required
                 value={settings.cafe_name}
-                onChange={(e) =>
-                  onChange({ ...settings, cafe_name: e.target.value })
-                }
+                onChange={(e) => onChange({ ...settings, cafe_name: e.target.value })}
               />
             </div>
             <div className="space-y-1">
@@ -379,9 +347,7 @@ export function CafeDefaultsTab({
               <Input
                 required
                 value={settings.currency_symbol}
-                onChange={(e) =>
-                  onChange({ ...settings, currency_symbol: e.target.value })
-                }
+                onChange={(e) => onChange({ ...settings, currency_symbol: e.target.value })}
               />
             </div>
           </div>
@@ -392,9 +358,7 @@ export function CafeDefaultsTab({
               type="url"
               placeholder="https://maps.google.com/?q=..."
               value={settings.maps_url || ''}
-              onChange={(e) =>
-                onChange({ ...settings, maps_url: e.target.value })
-              }
+              onChange={(e) => onChange({ ...settings, maps_url: e.target.value })}
             />
           </div>
 
@@ -403,10 +367,7 @@ export function CafeDefaultsTab({
             <Textarea
               value={settings.default_booking_reminder}
               onChange={(e) =>
-                onChange({
-                  ...settings,
-                  default_booking_reminder: e.target.value,
-                })
+                onChange({ ...settings, default_booking_reminder: e.target.value })
               }
             />
           </div>
@@ -419,10 +380,7 @@ export function CafeDefaultsTab({
                 className="tabular-nums"
                 value={settings.opening_cash_balance}
                 onChange={(e) =>
-                  onChange({
-                    ...settings,
-                    opening_cash_balance: Number(e.target.value),
-                  })
+                  onChange({ ...settings, opening_cash_balance: Number(e.target.value) })
                 }
               />
             </div>
@@ -433,10 +391,7 @@ export function CafeDefaultsTab({
                 className="tabular-nums"
                 value={settings.opening_bank_balance}
                 onChange={(e) =>
-                  onChange({
-                    ...settings,
-                    opening_bank_balance: Number(e.target.value),
-                  })
+                  onChange({ ...settings, opening_bank_balance: Number(e.target.value) })
                 }
               />
             </div>
@@ -474,27 +429,92 @@ export function CafeDefaultsTab({
               <Label>GST number (GSTIN)</Label>
               <Input
                 value={settings.gst_number ?? ''}
-                onChange={(e) =>
-                  onChange({ ...settings, gst_number: e.target.value })
-                }
+                onChange={(e) => onChange({ ...settings, gst_number: e.target.value })}
               />
             </div>
             <div className="space-y-1">
-              <Label>GST rate (%)</Label>
+              <Label>GST rate (%</Label>
               <Input
                 type="number"
                 min={0}
                 value={settings.gst_rate}
-                onChange={(e) =>
-                  onChange({ ...settings, gst_rate: Number(e.target.value) })
-                }
+                onChange={(e) => onChange({ ...settings, gst_rate: Number(e.target.value) })}
               />
             </div>
           </div>
 
+          <div className="mt-4 p-4 border rounded border-zinc-800 bg-[#070709]">
+            <h3 className="text-sm font-medium tracking-wider text-zinc-300 mb-3">Hourly Rates Configuration</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Single Player Rate ({settings.currency_symbol}/hr)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={String(settings.single_player_hourly_rate)}
+                  onChange={(e) =>
+                    onChange({
+                      ...settings,
+                      single_player_hourly_rate: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Multiplayer Rate ({settings.currency_symbol}/hr)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={String(settings.multiplayer_hourly_rate)}
+                  onChange={(e) =>
+                    onChange({ ...settings, multiplayer_hourly_rate: Number(e.target.value) })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Extra Controller Rate ({settings.currency_symbol}/hr)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={String(settings.extra_controller_hourly_rate)}
+                  onChange={(e) =>
+                    onChange({
+                      ...settings,
+                      extra_controller_hourly_rate: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Special Game Rate (GTA 6, God of War) ({settings.currency_symbol}/hr)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={String(settings.special_game_hourly_rate)}
+                  onChange={(e) =>
+                    onChange({
+                      ...settings,
+                      special_game_hourly_rate: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Simulator Rate ({settings.currency_symbol}/hr)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={String(settings.simulator_hourly_rate)}
+                  onChange={(e) =>
+                    onChange({ ...settings, simulator_hourly_rate: Number(e.target.value) })
+                  }
+                />
+              </div>
+            </div>
+          </div>
+
           <Button type="submit" disabled={saving}>
-            <Save className="h-4 w-4" />
-            {saving ? 'Saving...' : 'Save Cafe Settings'}
+            <Save className="h-4 w-4" /> {saving ? 'Saving...' : 'Save Cafe Settings'}
           </Button>
         </form>
       </CardContent>

@@ -34,6 +34,12 @@ export interface CafeSettings {
   whatsapp_cloud_enabled: boolean;
   gst_number: string | null;
   gst_rate: number;
+  // Pricing configuration (admin-tweakable hourly rates)
+  single_player_hourly_rate?: number;
+  multiplayer_hourly_rate?: number;
+  extra_controller_hourly_rate?: number;
+  special_game_hourly_rate?: number;
+  simulator_hourly_rate?: number;
   updated_at: string;
 }
 

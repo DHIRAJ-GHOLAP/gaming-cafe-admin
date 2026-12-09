@@ -13,11 +13,7 @@ export interface SessionTimerSnapshot {
   isPaused: boolean;
 }
 
-/**
- * Pure server-timestamp timer calculation.
- * Never relies on client interval counters; always derives from server timestamps:
- * started_at, expected_end_at, paused_at, total_paused_seconds.
- */
+/** Pure server-timestamp timer calculation. Never relies on client interval counters; always derives from server timestamps: started_at, expected_end_at, paused_at, total_paused_seconds. */
 export function computeSessionTimer(
   session: Pick<
     Session,
@@ -75,9 +71,7 @@ export interface LiveBillBreakdown {
   netPayable: number;
 }
 
-/**
- * Pure billing calculator for live & closed sessions.
- */
+/** Pure billing calculator for live & closed sessions. */
 export function computeSessionBill(params: {
   elapsedSeconds: number;
   hourlyRate: number;
@@ -117,27 +111,112 @@ export function computeSessionBill(params: {
   };
 }
 
-/**
- * A session's rate is the station rate unless a tagged title is priced higher
- * (e.g. GTA 6 / God of War at 199 on a 99/hr PS5).
+/** Resolve the effective hourly rate based on session type and cafe settings.
+ *  Uses cafe_settings pricing configuration for admin-tweakable rates.
+ * 
+ *  Pricing logic:
+ *  - Single player: single_player_hourly_rate from settings
+ *  - Multiplayer: multiplayer_hourly_rate from settings (per-session, billed at this rate)
+ *  - Extra controllers: extra_controller_hourly_rate × number of extra controllers
+ *  - Special games (GTA 6, God of War): special_game_hourly_rate overrides station rate
+ *  - Simulators: simulator_hourly_rate (same as special games)
+ * 
+ *  The base rate is determined by the session's station category and game titles.
+ *  Special games and simulators always use their dedicated rate, overriding the station rate.
  */
 export function resolveEffectiveHourlyRate(
   stationRate: number,
-  titleRates: number[] = []
+  titleRates: number[] = [],
+  settings?: {
+    single_player_hourly_rate: number;
+    multiplayer_hourly_rate: number;
+    extra_controller_hourly_rate: number;
+    special_game_hourly_rate: number;
+    simulator_hourly_rate: number;
+  }
 ): number {
-  return Math.max(
-    Math.max(0, Number(stationRate) || 0),
-    ...titleRates.map((r) => Math.max(0, Number(r) || 0))
+  // If special game or simulator title rates are provided, use the maximum of those
+  // as they override the station rate entirely
+  const maxTitleRate = Math.max(
+    0,
+    ...titleRates.map((r) => Math.max(0, Number(r) || 0)),
+    settings?.special_game_hourly_rate || 0,
+    settings?.simulator_hourly_rate || 0
   );
+
+  // Determine base rate based on session type:
+  // - If there are title rates (specific games attached), use the max title rate
+  // - Otherwise, use the station rate
+  const baseRate = titleRates.length > 0 ? maxTitleRate : stationRate;
+
+  // Return the effective rate: max of base rate and any configured special rates
+  return Math.max(baseRate, maxTitleRate, settings?.single_player_hourly_rate || 0, settings?.multiplayer_hourly_rate || 0);
 }
 
-/**
- * Determines strict floor card status color:
- * - EMPTY -> Emerald Green
- * - OCCUPIED -> Rose Red
- * - ENDING_SOON (<10m remaining) -> Amber / Pulsing Border
- * - PRE_BOOKED (upcoming confirmed booking within 30 mins) -> Sky Blue
- * - PAUSED -> Amber/Paused badge
+/** Get the hourly rate for a session based on its type and configuration.
+ *  This considers the session's status (single player vs multiplayer) and attached games.
+ */
+export function getSessionHourlyRate(
+  session: Session,
+  settings: {
+    single_player_hourly_rate: number;
+    multiplayer_hourly_rate: number;
+    extra_controller_hourly_rate: number;
+    special_game_hourly_rate: number;
+    simulator_hourly_rate: number;
+  }
+): number {
+  // Check if session has special game titles attached
+  const hasSpecialGame = session.game_ids && session.game_ids.length > 0;
+  const hasSimulator = session.game_ids && session.game_ids.some(
+    (gid) => gid && /simulator|flight|racing|arcade/i.test(gid)
+  );
+
+  // If special game or simulator, use the special game rate
+  if (hasSpecialGame || hasSimulator) {
+    return Math.max(
+      0,
+      settings.special_game_hourly_rate,
+      settings.simulator_hourly_rate
+    );
+  }
+
+  // Determine if this is a multiplayer session
+  // Multiplayer sessions have extra_controllers > 0 or multiple players
+  const isMultiplayer = session.extra_controllers > 0 || (session.extra_controllers === undefined);
+
+  // Use the appropriate rate based on session type
+  if (isMultiplayer) {
+    return Math.max(0, settings.multiplayer_hourly_rate);
+  }
+
+  // Single player default rate
+  return Math.max(0, settings.single_player_hourly_rate);
+}
+
+/** Calculate extra controller charge based on the extra controller rate from settings. */
+export function computeExtraControllerCharge({
+  elapsedSeconds,
+  extraControllers,
+  settings,
+}: {
+  elapsedSeconds: number;
+  extraControllers: number;
+  settings: {
+    extra_controller_hourly_rate: number;
+  };
+}): number {
+  const hours = Math.max(0, elapsedSeconds) / 3600;
+  return Math.round(hours * extraControllers * Math.max(0, settings.extra_controller_hourly_rate));
+}
+
+/** Determine visual status of a floor station.
+ *  - EMPTY -> Emerald Green
+ *  - OCCUPIED -> Rose Red
+ *  - ENDING_SOON (<10m remaining) -> Amber / Pulsing Border
+ *  - PRE_BOOKED (upcoming confirmed booking within 30 mins) -> Sky Blue
+ *  - PAUSED -> Amber/Paused badge
+ *  - MAINTENANCE -> Amber
  */
 export function resolveStationVisualStatus(
   activeSession: Session | undefined,
