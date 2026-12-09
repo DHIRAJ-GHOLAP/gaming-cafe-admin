@@ -45,6 +45,7 @@ export interface Station {
   hourly_rate: number;
   extra_controller_rate: number;
   is_active: boolean;
+  is_maintenance: boolean;
   created_at: string;
 }
 
@@ -182,4 +183,5 @@ export type FloorStationVisualStatus =
   | 'OCCUPIED'
   | 'ENDING_SOON'
   | 'PRE_BOOKED'
-  | 'PAUSED';
+  | 'PAUSED'
+  | 'MAINTENANCE';

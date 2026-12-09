@@ -81,6 +81,26 @@ export function SettingsManager({
             Owner-only controls for floor stations, rates, games, snacks, staff caps, and WhatsApp defaults.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={async () => {
+            const res = await fetch('/api/export');
+            if (!res.ok) return;
+            const data = await res.json();
+            const blob = new Blob([JSON.stringify(data, null, 2)], {
+              type: 'application/json',
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `cafe-export-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+          className="rounded-lg border border-zinc-800 bg-[#111114] px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-900 cursor-pointer"
+        >
+          Export all data (JSON)
+        </button>
       </div>
 
       {notice && (

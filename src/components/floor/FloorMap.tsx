@@ -36,6 +36,7 @@ const STATUS_STYLES = {
   ENDING_SOON: { dot: 'bg-amber-400 animate-ending-soon', text: 'text-amber-300', label: 'Ending soon', ring: 'border-amber-500/40' },
   PRE_BOOKED: { dot: 'bg-sky-400', text: 'text-sky-300', label: 'Pre-booked', ring: 'border-sky-500/40' },
   PAUSED: { dot: 'bg-amber-300', text: 'text-amber-200', label: 'Paused', ring: 'border-amber-500/40' },
+  MAINTENANCE: { dot: 'bg-zinc-500', text: 'text-zinc-400', label: 'Maintenance', ring: 'border-zinc-500/40' },
 };
 
 interface MapSlot {
@@ -231,7 +232,7 @@ export function FloorMap({
             if (!station) return null;
             const activeSession = sessionByStation.get(station.id);
             const upcomingBooking = upcomingBookingByStation.get(station.id);
-            const { status, timer } = resolveStationVisualStatus(activeSession, upcomingBooking, nowMs);
+            const { status, timer } = resolveStationVisualStatus(activeSession, upcomingBooking, nowMs, station.is_maintenance);
             const style = STATUS_STYLES[status];
             const activeGameTitles = activeSession?.game_ids?.map((gid) => gamesMap.get(gid)?.title).filter(Boolean) ?? [];
             const progress = activeSession && timer && activeSession.expected_end_at
@@ -242,7 +243,11 @@ export function FloorMap({
               <button
                 key={slot.key}
                 type="button"
-                onClick={() => setSelectedStation(station)}
+                disabled={station.is_maintenance}
+                onClick={() => {
+                  if (station.is_maintenance) return;
+                  setSelectedStation(station);
+                }}
                 className={cn(
                   'absolute flex flex-col justify-between gap-1.5 rounded-xl border bg-gradient-to-b from-[#14141a] to-[#0d0d12] p-2.5 text-left transition-all duration-200 cursor-pointer overflow-hidden backdrop-blur-sm hover:-translate-y-0.5 hover:shadow-xl',
                   style.ring,

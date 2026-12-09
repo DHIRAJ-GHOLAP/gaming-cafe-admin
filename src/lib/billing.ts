@@ -142,11 +142,16 @@ export function resolveEffectiveHourlyRate(
 export function resolveStationVisualStatus(
   activeSession: Session | undefined,
   upcomingBooking: Booking | undefined,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  isMaintenance: boolean = false
 ): {
   status: FloorStationVisualStatus;
   timer: SessionTimerSnapshot | null;
 } {
+  if (isMaintenance) {
+    return { status: 'MAINTENANCE', timer: null };
+  }
+
   if (activeSession) {
     const timer = computeSessionTimer(activeSession, nowMs);
     if (timer.isPaused) {

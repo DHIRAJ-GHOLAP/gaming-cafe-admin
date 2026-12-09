@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { cn, formatCurrency } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -115,6 +115,43 @@ export function FinanceManager({
   const [entryType, setEntryType] = useState<BalanceSheetEntryType>('asset');
   const [entryLabel, setEntryLabel] = useState('');
   const [entryAmount, setEntryAmount] = useState('');
+
+  const [countedCash, setCountedCash] = useState('');
+  const [cashNote, setCashNote] = useState('');
+  const [cashSaving, setCashSaving] = useState(false);
+  const [savedCountedCash, setSavedCountedCash] = useState<number | null>(null);
+
+  const expectedCashToday = useMemo(() => {
+    return sessions.reduce((sum, s) => {
+      if (!s.actual_end_at) return sum;
+      const d = new Date(s.actual_end_at);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      if (key !== todayDate) return sum;
+      const cash = (s.payment_splits ?? [])
+        .filter((p) => p.mode === 'cash')
+        .reduce((a, p) => a + Number(p.amount || 0), 0);
+      return sum + cash;
+    }, 0);
+  }, [sessions, todayDate]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase
+        .from('cash_counts')
+        .select('counted_cash')
+        .eq('count_date', todayDate)
+        .maybeSingle();
+      if (cancelled) return;
+      if (data) {
+        setSavedCountedCash(Number(data.counted_cash));
+        setCountedCash(String(data.counted_cash));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase, todayDate]);
 
   const monthlySessions = useMemo(
     () =>
@@ -328,8 +365,101 @@ export function FinanceManager({
     downloadCsv(`multiverse-pnl-${month}.csv`, toCsv(rows));
   }
 
+  async function handleSaveCashCount() {
+    setCashSaving(true);
+    setError(null);
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      const { error: upsertError } = await supabase.from('cash_counts').upsert(
+        {
+          count_date: todayDate,
+          expected_cash: expectedCashToday,
+          counted_cash: Number(countedCash) || 0,
+          note: cashNote.trim() || null,
+          counted_by: userData.user?.id ?? null,
+        },
+        { onConflict: 'count_date' }
+      );
+      if (upsertError) throw new Error(upsertError.message);
+      setSavedCountedCash(Number(countedCash) || 0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save cash count.');
+    } finally {
+      setCashSaving(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
+      <section className="rounded-xl border border-[#1e1e22] bg-[#0b0b0d] p-4 space-y-3">
+        <h2 className="text-sm font-medium text-zinc-200">Cash reconciliation (today)</h2>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[12px]">
+          <div>
+            <p className="text-zinc-500">Expected cash</p>
+            <p className="font-mono tabular-nums text-zinc-100">
+              {formatCurrency(expectedCashToday, currencySymbol)}
+            </p>
+          </div>
+          <div>
+            <p className="text-zinc-500">Counted cash</p>
+            <p className="font-mono tabular-nums text-zinc-100">
+              {savedCountedCash !== null
+                ? formatCurrency(savedCountedCash, currencySymbol)
+                : '—'}
+            </p>
+          </div>
+          <div>
+            <p className="text-zinc-500">Variance</p>
+            <p
+              className={cn(
+                'font-mono tabular-nums',
+                savedCountedCash !== null &&
+                  Math.abs(savedCountedCash - expectedCashToday) > 0.01
+                  ? 'text-rose-300'
+                  : 'text-emerald-300'
+              )}
+            >
+              {savedCountedCash !== null
+                ? formatCurrency(savedCountedCash - expectedCashToday, currencySymbol)
+                : '—'}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="space-y-1">
+            <label className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">
+              Counted amount
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={countedCash}
+              onChange={(e) => setCountedCash(e.target.value)}
+              className="w-32 rounded-md border border-[#2a2a30] bg-[#0e0e10] px-2 py-1 text-sm text-zinc-100 tabular-nums"
+            />
+          </div>
+          <div className="space-y-1 flex-1 min-w-[120px]">
+            <label className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">
+              Note
+            </label>
+            <input
+              type="text"
+              value={cashNote}
+              onChange={(e) => setCashNote(e.target.value)}
+              className="w-full rounded-md border border-[#2a2a30] bg-[#0e0e10] px-2 py-1 text-sm text-zinc-100"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={cashSaving}
+            onClick={handleSaveCashCount}
+            className="rounded-md bg-emerald-500 px-3 py-1.5 text-sm font-medium text-zinc-950 hover:bg-emerald-400 disabled:opacity-50 cursor-pointer"
+          >
+            {cashSaving ? 'Saving…' : 'Save count'}
+          </button>
+        </div>
+      </section>
+
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
           <h1 className="text-lg font-medium tracking-tight text-zinc-100">

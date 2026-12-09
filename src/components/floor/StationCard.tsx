@@ -38,6 +38,7 @@ const STATUS_STYLES = {
   },
   PRE_BOOKED: { dot: 'bg-sky-400', text: 'text-sky-300', label: 'Pre-booked' },
   PAUSED: { dot: 'bg-amber-300', text: 'text-amber-200', label: 'Paused' },
+  MAINTENANCE: { dot: 'bg-zinc-500', text: 'text-zinc-400', label: 'Maintenance' },
 };
 
 const CATEGORY_LABELS: Record<StationCategory, string> = {
@@ -62,7 +63,8 @@ export function StationCard({
   const { status, timer } = resolveStationVisualStatus(
     activeSession,
     upcomingBooking,
-    nowMs
+    nowMs,
+    station.is_maintenance
   );
   const style = STATUS_STYLES[status];
 

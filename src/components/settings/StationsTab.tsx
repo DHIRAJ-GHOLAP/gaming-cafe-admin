@@ -80,6 +80,7 @@ export function StationsTab({
         hourly_rate: Number(newForm.hourly_rate) || 0,
         extra_controller_rate: Number(newForm.extra_controller_rate) || 0,
         is_active: true,
+        is_maintenance: false,
       })
       .select()
       .single<Station>();
@@ -115,6 +116,7 @@ export function StationsTab({
         hourly_rate: Number(station.hourly_rate) || 0,
         extra_controller_rate: Number(station.extra_controller_rate) || 0,
         is_active: station.is_active,
+        is_maintenance: station.is_maintenance,
       })
       .eq('id', station.id)
       .select()
@@ -429,6 +431,20 @@ export function StationsTab({
                   >
                     <Badge variant={station.is_active ? 'emerald' : 'default'}>
                       {station.is_active ? 'Active' : 'Off'}
+                    </Badge>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateLocal(station.id, {
+                        is_maintenance: !station.is_maintenance,
+                      })
+                    }
+                    className="cursor-pointer"
+                    title="Toggle maintenance"
+                  >
+                    <Badge variant={station.is_maintenance ? 'amber' : 'default'}>
+                      {station.is_maintenance ? 'Maint.' : 'OK'}
                     </Badge>
                   </button>
                   <Button
