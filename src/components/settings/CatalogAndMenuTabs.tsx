@@ -247,6 +247,7 @@ export function MenuTab({
     category: 'Snacks',
     price: '',
     stock_qty: '',
+    low_stock_threshold: '5',
   });
   const [creating, setCreating] = useState(false);
 
@@ -260,6 +261,10 @@ export function MenuTab({
         category: form.category.trim() || 'Snacks',
         price: Number(form.price) || 0,
         stock_qty: form.stock_qty === '' ? null : Number(form.stock_qty),
+        low_stock_threshold:
+          form.low_stock_threshold === ''
+            ? null
+            : Number(form.low_stock_threshold),
         is_active: true,
       })
       .select()
@@ -272,7 +277,13 @@ export function MenuTab({
     }
 
     onChange([...items, data]);
-    setForm({ name: '', category: 'Snacks', price: '', stock_qty: '' });
+    setForm({
+      name: '',
+      category: 'Snacks',
+      price: '',
+      stock_qty: '',
+      low_stock_threshold: '5',
+    });
     onNotice(`Added "${data.name}" to cafe menu.`);
   }
 
@@ -284,6 +295,7 @@ export function MenuTab({
         category: item.category.trim(),
         price: Number(item.price) || 0,
         stock_qty: item.stock_qty,
+        low_stock_threshold: item.low_stock_threshold,
         is_active: item.is_active,
       })
       .eq('id', item.id)

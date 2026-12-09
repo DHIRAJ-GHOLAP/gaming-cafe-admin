@@ -65,6 +65,7 @@ export interface MenuItem {
   category: string;
   price: number;
   stock_qty: number | null;
+  low_stock_threshold: number | null;
   is_active: boolean;
 }
 

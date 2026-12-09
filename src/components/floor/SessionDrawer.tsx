@@ -423,6 +423,12 @@ export function SessionDrawer({
         .select('*')
         .single<SessionFoodOrder>();
       throwOn(foodError);
+      if (item.stock_qty !== null && item.stock_qty > 0) {
+        await supabase
+          .from('menu_items')
+          .update({ stock_qty: item.stock_qty - 1 })
+          .eq('id', item.id);
+      }
       if (created) {
         setAddedFood((prev) => [...prev, created]);
         await supabase.from('audit_logs').insert({
