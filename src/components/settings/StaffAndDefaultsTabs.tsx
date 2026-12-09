@@ -337,6 +337,8 @@ export function CafeDefaultsTab({
         opening_cash_balance: Number(settings.opening_cash_balance) || 0,
         opening_bank_balance: Number(settings.opening_bank_balance) || 0,
         whatsapp_cloud_enabled: settings.whatsapp_cloud_enabled,
+        gst_number: settings.gst_number?.trim() || null,
+        gst_rate: Number(settings.gst_rate) || 0,
         updated_at: new Date().toISOString(),
       })
       .select()
@@ -465,6 +467,29 @@ export function CafeDefaultsTab({
                 {settings.whatsapp_cloud_enabled ? 'Cloud Enabled' : 'wa.me Fallback'}
               </Badge>
             </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label>GST number (GSTIN)</Label>
+              <Input
+                value={settings.gst_number ?? ''}
+                onChange={(e) =>
+                  onChange({ ...settings, gst_number: e.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>GST rate (%)</Label>
+              <Input
+                type="number"
+                min={0}
+                value={settings.gst_rate}
+                onChange={(e) =>
+                  onChange({ ...settings, gst_rate: Number(e.target.value) })
+                }
+              />
+            </div>
           </div>
 
           <Button type="submit" disabled={saving}>

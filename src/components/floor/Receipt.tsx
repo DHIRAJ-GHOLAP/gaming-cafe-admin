@@ -1,12 +1,15 @@
 'use client';
 
-import { formatCurrency } from '@/lib/utils';
+import { useMemo, useState } from 'react';
+import { createClient } from '@/lib/supabase/client';
+import { cn, formatCurrency } from '@/lib/utils';
 
 export interface ReceiptData {
+  sessionId: string;
+  customerPhone: string;
   cafeName: string;
   stationName: string;
   slotNumber: number;
-  customerPhone: string;
   customerName: string | null;
   games: string[];
   startedAt: string;
@@ -28,6 +31,8 @@ export interface ReceiptData {
   paymentMode: string;
   closedBy: string;
   currencySymbol: string;
+  gstNumber: string | null;
+  gstRate: number;
 }
 
 function formatTime(iso: string) {
@@ -47,7 +52,22 @@ function formatDuration(sec: number) {
 }
 
 export function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => void }) {
+  const supabase = useMemo(() => createClient(), []);
+  const [rating, setRating] = useState<number | null>(null);
+  const [comment, setComment] = useState('');
+  const [sent, setSent] = useState(false);
   const sym = data.currencySymbol;
+
+  async function submitFeedback() {
+    if (rating === null) return;
+    await supabase.from('feedback').insert({
+      session_id: data.sessionId,
+      customer_phone: data.customerPhone,
+      rating,
+      comment: comment.trim() || null,
+    });
+    setSent(true);
+  }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 no-print">
       <div className="receipt-print w-full max-w-sm rounded-xl border border-[#1e1e22] bg-[#0b0b0d] p-5 text-zinc-100">
@@ -151,9 +171,62 @@ export function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => v
           )}
         </div>
 
+        {data.gstNumber && (
+          <p className="mt-2 text-center text-[10px] text-zinc-500">
+            GSTIN: {data.gstNumber}
+            {data.gstRate > 0 ? ` · GST ${data.gstRate}% included` : ''}
+          </p>
+        )}
+
         <p className="mt-4 text-center text-[10px] text-zinc-500">
           Closed by {data.closedBy} · Thank you, visit again!
         </p>
+
+        <div className="no-print mt-4 space-y-2 border-t border-[#1e1e22] pt-3">
+          {sent ? (
+            <p className="text-[11px] text-emerald-300 text-center">
+              Thanks for your feedback!
+            </p>
+          ) : (
+            <>
+              <p className="text-[10px] uppercase tracking-[0.12em] text-zinc-500 text-center">
+                Rate your visit
+              </p>
+              <div className="flex justify-center gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setRating(n)}
+                    className={cn(
+                      'h-7 w-7 rounded-md text-sm',
+                      rating !== null && n <= rating
+                        ? 'bg-amber-500 text-zinc-950'
+                        : 'bg-[#141418] text-zinc-400'
+                    )}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="Optional comment"
+                className="w-full rounded-md border border-[#2a2a30] bg-[#0e0e10] px-2 py-1 text-[11px] text-zinc-100"
+                rows={2}
+              />
+              <button
+                type="button"
+                disabled={rating === null}
+                onClick={submitFeedback}
+                className="w-full rounded-md bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 hover:bg-zinc-700 disabled:opacity-50 cursor-pointer"
+              >
+                Submit feedback
+              </button>
+            </>
+          )}
+        </div>
 
         <div className="no-print mt-4 flex gap-2">
           <button

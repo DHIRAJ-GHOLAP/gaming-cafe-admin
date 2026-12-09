@@ -47,6 +47,8 @@ interface SessionDrawerProps {
   profile: Profile;
   currencySymbol: string;
   cafeName?: string;
+  gstNumber?: string | null;
+  gstRate?: number;
   nowMs: number;
   onClose: () => void;
   onChanged: () => void;
@@ -65,6 +67,8 @@ export function SessionDrawer({
   profile,
   currencySymbol,
   cafeName = 'Multiverse',
+  gstNumber = null,
+  gstRate = 0,
   nowMs,
   onClose,
   onChanged,
@@ -559,10 +563,11 @@ export function SessionDrawer({
         .map((gid) => gamesMap.get(gid)?.title)
         .filter(Boolean) as string[];
       const receiptData: ReceiptData = {
+        sessionId: session.id,
+        customerPhone: session.customer_phone,
         cafeName,
         stationName: station.name,
         slotNumber: station.slot_number,
-        customerPhone: session.customer_phone,
         customerName: customer?.name ?? null,
         games: gamesList,
         startedAt: session.started_at,
@@ -588,6 +593,8 @@ export function SessionDrawer({
         paymentMode,
         closedBy: profile.full_name,
         currencySymbol,
+        gstNumber,
+        gstRate: gstRate ?? 0,
       };
       setReceipt(receiptData);
     });

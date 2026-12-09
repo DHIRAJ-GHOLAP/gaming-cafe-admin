@@ -32,6 +32,8 @@ export interface CafeSettings {
   opening_cash_balance: number;
   opening_bank_balance: number;
   whatsapp_cloud_enabled: boolean;
+  gst_number: string | null;
+  gst_rate: number;
   updated_at: string;
 }
 

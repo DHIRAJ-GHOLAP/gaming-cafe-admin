@@ -13,6 +13,8 @@ const FALLBACK_SETTINGS: CafeSettings = {
   opening_cash_balance: 0,
   opening_bank_balance: 0,
   whatsapp_cloud_enabled: false,
+  gst_number: null,
+  gst_rate: 0,
   updated_at: new Date(0).toISOString(),
 };
 
