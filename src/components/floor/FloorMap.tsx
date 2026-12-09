@@ -301,6 +301,7 @@ export function FloorMap({
           gamesMap={gamesMap}
           profile={profile}
           currencySymbol={settings.currency_symbol}
+          cafeName={settings.cafe_name}
           nowMs={nowMs}
           onClose={() => setSelectedStation(null)}
           onChanged={() => refreshFloorRef.current()}

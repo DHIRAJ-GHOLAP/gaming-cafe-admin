@@ -40,3 +40,26 @@ body {
 .animate-ending-soon {
   animation: soft-pulse 1.8s ease-in-out infinite;
 }
+
+/* Receipt printing */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .receipt-print,
+  .receipt-print * {
+    visibility: visible;
+  }
+  .receipt-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #fff;
+    color: #000;
+    padding: 16px;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

@@ -10,6 +10,7 @@ import {
 } from '@/lib/billing';
 import { validateDiscountForStaff } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
+import { Receipt, type ReceiptData } from '@/components/floor/Receipt';
 import { Input, Label, Select } from '@/components/ui/input';
 import type {
   Customer,
@@ -44,6 +45,7 @@ interface SessionDrawerProps {
   gamesMap: Map<string, GameCatalogItem>;
   profile: Profile;
   currencySymbol: string;
+  cafeName?: string;
   nowMs: number;
   onClose: () => void;
   onChanged: () => void;
@@ -61,6 +63,7 @@ export function SessionDrawer({
   gamesMap,
   profile,
   currencySymbol,
+  cafeName = 'Multiverse',
   nowMs,
   onClose,
   onChanged,
@@ -73,6 +76,7 @@ export function SessionDrawer({
   const [transferTarget, setTransferTarget] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<ReceiptData | null>(null);
 
   // Start-session form
   const [phone, setPhone] = useState(customer?.phone ?? '');
@@ -512,7 +516,41 @@ export function SessionDrawer({
       });
       throwOn(auditError);
 
-      onClose();
+      const gamesList = (session.game_ids ?? [])
+        .map((gid) => gamesMap.get(gid)?.title)
+        .filter(Boolean) as string[];
+      const receiptData: ReceiptData = {
+        cafeName,
+        stationName: station.name,
+        slotNumber: station.slot_number,
+        customerPhone: session.customer_phone,
+        customerName: customer?.name ?? null,
+        games: gamesList,
+        startedAt: session.started_at,
+        endedAt: endIso,
+        durationSeconds: closingTimer.elapsedSeconds,
+        hourlyRate: liveRate,
+        gamingCharge: closing.gamingCharge,
+        controllerCharge: closing.controllerCharge,
+        extraControllers: session.extra_controllers,
+        extraControllerRate: session.extra_controller_rate_snapshot,
+        foodItems: visibleFoodOrders.map((o) => ({
+          name: o.item_name_snapshot,
+          qty: o.qty,
+          price: Number(o.unit_price_snapshot),
+        })),
+        foodSubtotal: closing.foodSubtotal,
+        discountType: discountValueNum > 0 ? discountType : null,
+        discountValue: discountValueNum,
+        discountReason: discountReason.trim() || null,
+        grossTotal: closing.grossTotal,
+        netPayable: closing.netPayable,
+        amountPaid: paidNow,
+        paymentMode,
+        closedBy: profile.full_name,
+        currencySymbol,
+      };
+      setReceipt(receiptData);
     });
   }
 
@@ -523,7 +561,11 @@ export function SessionDrawer({
   const canBillControllers = Number(station.extra_controller_rate) > 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <>
+      {receipt && (
+        <Receipt data={receipt} onClose={() => { setReceipt(null); onClose(); }} />
+      )}
+      <div className="fixed inset-0 z-50 flex justify-end">
       <div className="fixed inset-0 bg-black/70" onClick={onClose} />
       <div className="relative z-10 w-full max-w-md bg-[#0b0b0d] border-l border-[#1e1e22] h-full flex flex-col p-6 overflow-y-auto">
         <div className="flex items-start justify-between gap-3 border-b border-[#1e1e22] pb-4">
@@ -1120,5 +1162,6 @@ export function SessionDrawer({
         )}
       </div>
     </div>
+    </>
   );
 }
