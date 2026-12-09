@@ -112,6 +112,17 @@ export interface SessionFoodOrder {
   created_at: string;
 }
 
+export interface SessionGameEvent {
+  id: string;
+  session_id: string;
+  game_id: string | null;
+  title_snapshot: string | null;
+  started_at: string;
+  ended_at: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
 export interface Booking {
   id: string;
   station_id: string;

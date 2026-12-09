@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
 import {
@@ -20,6 +20,7 @@ import type {
   Profile,
   Session,
   SessionFoodOrder,
+  SessionGameEvent,
   Station,
 } from '@/types/database';
 
@@ -89,6 +90,8 @@ export function SessionDrawer({
   // lags behind a write while the parent's realtime refresh is in flight.
   const [addedFood, setAddedFood] = useState<SessionFoodOrder[]>([]);
   const [removedFoodIds, setRemovedFoodIds] = useState<string[]>([]);
+  const [gameEvents, setGameEvents] = useState<SessionGameEvent[]>([]);
+  const [nowPlayingGameId, setNowPlayingGameId] = useState<string | null>(null);
 
   // Checkout form
   const [discountType, setDiscountType] = useState<'flat' | 'percent'>('percent');
@@ -125,6 +128,26 @@ export function SessionDrawer({
     (sum, order) => sum + Number(order.line_total || 0),
     0
   );
+
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase
+        .from('session_game_events')
+        .select('*')
+        .eq('session_id', session.id)
+        .order('started_at', { ascending: true });
+      if (cancelled) return;
+      const events = (data ?? []) as SessionGameEvent[];
+      setGameEvents(events);
+      const open = events.find((e) => !e.ended_at);
+      setNowPlayingGameId(open?.game_id ?? null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session, supabase]);
 
   const discountValueNum = Math.max(0, Number(discountValue) || 0);
 
@@ -217,6 +240,16 @@ export function SessionDrawer({
           .update({ expected_end_at: expectedEnd })
           .eq('id', inserted.id);
         throwOn(endError);
+      }
+
+      if (gameIds.length > 0) {
+        await supabase.from('session_game_events').insert({
+          session_id: inserted.id,
+          game_id: gameIds[0],
+          title_snapshot: gamesMap.get(gameIds[0])?.title ?? null,
+          started_at: inserted.started_at,
+          created_by: profile.id,
+        });
       }
 
       await supabase.from('audit_logs').insert({
@@ -453,6 +486,12 @@ export function SessionDrawer({
 
     await run(async () => {
       const endIso = new Date().toISOString();
+      // Close any open per-game event.
+      await supabase
+        .from('session_game_events')
+        .update({ ended_at: endIso })
+        .eq('session_id', session.id)
+        .is('ended_at', null);
       const closingTimer = computeSessionTimer(
         { ...session, actual_end_at: endIso },
         new Date(endIso).getTime()
@@ -552,6 +591,47 @@ export function SessionDrawer({
       };
       setReceipt(receiptData);
     });
+  }
+
+  async function switchNowPlaying(gameId: string | null) {
+    if (!session) return;
+    try {
+      // Close any currently open event.
+      const openEvent = gameEvents.find((e) => !e.ended_at);
+      if (openEvent) {
+        await supabase
+          .from('session_game_events')
+          .update({ ended_at: new Date().toISOString() })
+          .eq('id', openEvent.id);
+      }
+      if (gameId) {
+        const title = gamesMap.get(gameId)?.title ?? null;
+        const { data } = await supabase
+          .from('session_game_events')
+          .insert({
+            session_id: session.id,
+            game_id: gameId,
+            title_snapshot: title,
+            started_at: new Date().toISOString(),
+            created_by: profile.id,
+          })
+          .select('*')
+          .single();
+        if (data) {
+          setGameEvents((prev) => [...prev, data as SessionGameEvent]);
+        }
+      }
+      setNowPlayingGameId(gameId);
+      // Refresh events list.
+      const { data: refreshed } = await supabase
+        .from('session_game_events')
+        .select('*')
+        .eq('session_id', session.id)
+        .order('started_at', { ascending: true });
+      if (refreshed) setGameEvents(refreshed as SessionGameEvent[]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not switch game.');
+    }
   }
 
   const activeGames = (session?.game_ids ?? [])
@@ -878,32 +958,58 @@ export function SessionDrawer({
                 {activeGames.length > 0 && (
                   <div className="space-y-2 border-t border-[#1e1e22] pt-4">
                     <Label>Game activity</Label>
-                    <ul className="space-y-1.5">
-                      {activeGames.map((g, idx) => (
-                        <li
-                          key={g.id}
-                          className="flex items-center justify-between gap-2 text-[11px]"
-                        >
-                          <span className="flex items-center gap-2 truncate text-zinc-200">
-                            <span
-                              className={cn(
-                                'h-1.5 w-1.5 rounded-full',
-                                idx === 0 ? 'bg-emerald-400' : 'bg-zinc-600'
-                              )}
-                            />
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-zinc-400">Now playing</span>
+                      <select
+                        className="flex-1 rounded-md border border-[#2a2a30] bg-[#0e0e10] px-2 py-1 text-[11px] text-zinc-100"
+                        value={nowPlayingGameId ?? ''}
+                        onChange={(e) =>
+                          switchNowPlaying(e.target.value || null)
+                        }
+                      >
+                        <option value="">— none —</option>
+                        {activeGames.map((g) => (
+                          <option key={g.id} value={g.id}>
                             {g.title}
-                            {idx === 0 && (
-                              <span className="text-[10px] text-emerald-300">
-                                (now playing)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {gameEvents.length > 0 && (
+                      <ul className="space-y-1.5">
+                        {gameEvents.map((ev) => {
+                          const start = new Date(ev.started_at).getTime();
+                          const end = ev.ended_at
+                            ? new Date(ev.ended_at).getTime()
+                            : nowMs;
+                          const dur = Math.max(0, Math.floor((end - start) / 1000));
+                          return (
+                            <li
+                              key={ev.id}
+                              className="flex items-center justify-between gap-2 text-[11px]"
+                            >
+                              <span className="flex items-center gap-2 truncate text-zinc-200">
+                                <span
+                                  className={cn(
+                                    'h-1.5 w-1.5 rounded-full',
+                                    !ev.ended_at ? 'bg-emerald-400' : 'bg-zinc-600'
+                                  )}
+                                />
+                                {ev.title_snapshot || 'Unknown game'}
+                                {!ev.ended_at && (
+                                  <span className="text-[10px] text-emerald-300">
+                                    (now)
+                                  </span>
+                                )}
                               </span>
-                            )}
-                          </span>
-                          <span className="font-mono tabular-nums text-zinc-500">
-                            {formatCurrency(Number(g.hourly_rate), currencySymbol)}/hr
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
+                              <span className="font-mono tabular-nums text-zinc-500">
+                                {formatDurationClock(dur)}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                     <p className="text-[10px] text-zinc-600">
                       Total played: {formatDurationClock(timer?.elapsedSeconds ?? 0)}
                     </p>
