@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { drainQueue, pendingCount } from '@/lib/offline-queue';
 import { cn } from '@/lib/utils';
 import { resolveStationVisualStatus } from '@/lib/billing';
 import { StationCard } from '@/components/floor/StationCard';
@@ -90,6 +92,22 @@ export function FloorGrid({
   const [groupByZone, setGroupByZone] = useState(true);
   const [selectedStation, setSelectedStation] = useState<Station | null>(null);
   const [nowMs, setNowMs] = useState<number>(initialNowMs);
+  const online = useOnlineStatus();
+  const [pending, setPending] = useState<number>(() => pendingCount());
+
+  useEffect(() => {
+    const id = setInterval(() => setPending(pendingCount()), 2000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (online && pendingCount() > 0) {
+      drainQueue().then(() => {
+        setPending(pendingCount());
+        refreshFloorRef.current();
+      });
+    }
+  }, [online]);
 
   // 1-second UI tick; calculations derive strictly from server timestamps
   useEffect(() => {
@@ -365,6 +383,28 @@ export function FloorGrid({
 
   return (
     <div className="space-y-6">
+      {(!online || pending > 0) && (
+        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 flex items-center justify-between gap-3">
+          <span>
+            {!online ? 'Offline — actions will sync when online.' : 'Syncing queued actions…'}
+            {pending > 0 ? ` (${pending} pending)` : ''}
+          </span>
+          {online && pending > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                drainQueue().then(() => {
+                  setPending(pendingCount());
+                  refreshFloorRef.current();
+                })
+              }
+              className="text-amber-100 underline cursor-pointer"
+            >
+              Sync now
+            </button>
+          )}
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">

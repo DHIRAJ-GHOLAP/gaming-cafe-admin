@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
 import {
@@ -9,6 +9,12 @@ import {
   resolveEffectiveHourlyRate,
 } from '@/lib/billing';
 import { validateDiscountForStaff } from '@/lib/permissions';
+import {
+  enqueue,
+  isNetworkError,
+  registerProcessor,
+  unregisterProcessor,
+} from '@/lib/offline-queue';
 import { Button } from '@/components/ui/button';
 import { Receipt, type ReceiptData } from '@/components/floor/Receipt';
 import { Input, Label, Select } from '@/components/ui/input';
@@ -153,6 +159,47 @@ export function SessionDrawer({
     };
   }, [session, supabase]);
 
+  // Register offline-queue processors for this drawer's actions.
+  useEffect(() => {
+    if (!session) return;
+    const kinds = [
+      'session.pause',
+      'session.resume',
+      'session.extend',
+      'session.transfer',
+      'session.food_add',
+      'session.food_remove',
+      'session.checkout',
+      'session.switch_game',
+      'session.start',
+    ];
+    const runReplay = async (kind: string, payload: Record<string, unknown>) => {
+      replayingRef.current = true;
+      try {
+        if (kind === 'session.start') await handleStart(undefined, payload);
+        else if (kind === 'session.pause') await handlePause();
+        else if (kind === 'session.resume') await handleResume();
+        else if (kind === 'session.extend') await handleExtend(payload?.addMinutes as number, payload);
+        else if (kind === 'session.transfer') await handleTransfer(payload);
+        else if (kind === 'session.food_add') await handleAddFood({} as MenuItem, payload);
+        else if (kind === 'session.food_remove') await handleRemoveFood(payload?.orderId as string, payload);
+        else if (kind === 'session.checkout') await handleCheckout(payload);
+        else if (kind === 'session.switch_game') await switchNowPlaying(payload?.gameId as string | null, payload);
+      } finally {
+        replayingRef.current = false;
+      }
+    };
+    for (const k of kinds) {
+      registerProcessor(k, async (action) => {
+        await runReplay(k, action.payload as Record<string, unknown>);
+      });
+    }
+    return () => {
+      for (const k of kinds) unregisterProcessor(k);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, station, profile, supabase]);
+
   const discountValueNum = Math.max(0, Number(discountValue) || 0);
 
   const previewBill =
@@ -168,14 +215,25 @@ export function SessionDrawer({
         })
       : null;
 
-  async function run(action: () => Promise<void>) {
+  const replayingRef = useRef(false);
+  async function run(
+    action: () => Promise<void>,
+    meta?: { kind: string; payload: unknown }
+  ) {
+    const replay = replayingRef.current;
     setBusy(true);
     setError(null);
     try {
       await action();
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      if (!replay && meta && isNetworkError(err)) {
+        enqueue(meta.kind, meta.payload);
+        setError('Action queued — will sync when online.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Something went wrong.');
+      }
+      if (replay) throw err;
     } finally {
       setBusy(false);
     }
@@ -185,15 +243,21 @@ export function SessionDrawer({
     if (errorObj) throw new Error(errorObj.message);
   }
 
-  async function handleStart(e: React.FormEvent) {
-    e.preventDefault();
-    const cleanPhone = phone.replace(/\D/g, '');
+  async function handleStart(e?: React.FormEvent, payload?: Record<string, unknown>) {
+    if (e) e.preventDefault();
+    const pPhone = (payload?.phone ?? phone) as string;
+    const pName = (payload?.name ?? name) as string;
+    const pMinutes = (payload?.minutes ?? minutes) as number;
+    const pGameIds = (payload?.gameIds ?? gameIds) as string[];
+    const pPads = (payload?.pads ?? pads) as number;
+    const cleanPhone = String(pPhone).replace(/\D/g, '');
     if (cleanPhone.length < 10) {
       setError('Enter a 10-digit phone number.');
       return;
     }
 
-    await run(async () => {
+    await run(
+      async () => {
       // Two counters could otherwise start two live sessions on one station.
       const { data: liveSessions, error: liveError } = await supabase
         .from('sessions')
@@ -208,10 +272,13 @@ export function SessionDrawer({
         );
       }
 
-      const rate = resolveEffectiveHourlyRate(station.hourly_rate, selectedGameRates);
+      const selectedRates = pGameIds
+        .map((gid: string) => Number(gamesMap.get(gid)?.hourly_rate || 0))
+        .filter((r: number) => r > 0);
+      const rate = resolveEffectiveHourlyRate(station.hourly_rate, selectedRates);
 
       const { error: customerError } = await supabase.from('customers').upsert(
-        { phone: cleanPhone, ...(name.trim() ? { name: name.trim() } : {}) },
+        { phone: cleanPhone, ...(String(pName).trim() ? { name: String(pName).trim() } : {}) },
         { onConflict: 'phone' }
       );
       throwOn(customerError);
@@ -222,10 +289,10 @@ export function SessionDrawer({
           station_id: station.id,
           customer_phone: cleanPhone,
           hourly_rate_snapshot: rate,
-          extra_controllers: pads,
+          extra_controllers: pPads,
           extra_controller_rate_snapshot:
-            pads > 0 ? Number(station.extra_controller_rate) || 0 : 0,
-          game_ids: gameIds,
+            pPads > 0 ? Number(station.extra_controller_rate) || 0 : 0,
+          game_ids: pGameIds,
           status: 'active',
           created_by: profile.id,
         })
@@ -234,10 +301,10 @@ export function SessionDrawer({
       throwOn(insertError);
       if (!inserted) throw new Error('Session could not be created.');
 
-      if (minutes > 0) {
+      if (pMinutes > 0) {
         // Derive the end time from the server's started_at, never the local clock.
         const expectedEnd = new Date(
-          new Date(inserted.started_at).getTime() + minutes * 60_000
+          new Date(inserted.started_at).getTime() + pMinutes * 60_000
         ).toISOString();
         const { error: endError } = await supabase
           .from('sessions')
@@ -246,11 +313,11 @@ export function SessionDrawer({
         throwOn(endError);
       }
 
-      if (gameIds.length > 0) {
+      if (pGameIds.length > 0) {
         await supabase.from('session_game_events').insert({
           session_id: inserted.id,
-          game_id: gameIds[0],
-          title_snapshot: gamesMap.get(gameIds[0])?.title ?? null,
+          game_id: pGameIds[0],
+          title_snapshot: gamesMap.get(pGameIds[0])?.title ?? null,
           started_at: inserted.started_at,
           created_by: profile.id,
         });
@@ -265,13 +332,16 @@ export function SessionDrawer({
         new_value: {
           station_id: station.id,
           customer_phone: cleanPhone,
-          minutes,
-          game_ids: gameIds,
+          minutes: pMinutes,
+          game_ids: pGameIds,
           hourly_rate: rate,
         },
       });
 
       onClose();
+    }, {
+      kind: 'session.start',
+      payload: { phone: pPhone, name: pName, minutes: pMinutes, gameIds: pGameIds, pads: pPads },
     });
   }
 
@@ -291,7 +361,7 @@ export function SessionDrawer({
         old_value: { status: session.status },
         new_value: { status: 'paused' },
       });
-    });
+    }, { kind: 'session.pause', payload: {} });
   }
 
   async function handleResume() {
@@ -326,12 +396,13 @@ export function SessionDrawer({
         old_value: { status: 'paused' },
         new_value: { status: 'active' },
       });
-    });
+    }, { kind: 'session.resume', payload: {} });
   }
 
-  async function handleTransfer() {
-    if (!session || !transferTarget) return;
-    const target = stations.find((s) => s.id === transferTarget);
+  async function handleTransfer(payload?: Record<string, unknown>) {
+    const targetId = (payload?.targetId ?? transferTarget) as string;
+    if (!session || !targetId) return;
+    const target = stations.find((s) => s.id === targetId);
     if (!target) return;
     if (sessionByStation.has(target.id)) {
       setError('Target station is occupied.');
@@ -354,11 +425,13 @@ export function SessionDrawer({
       setTransferOpen(false);
       setTransferTarget('');
       onClose();
-    });
+    }, { kind: 'session.transfer', payload: { targetId: target.id } });
   }
 
-  async function handleExtend(addMinutes: number) {
-    if (!session) return;
+  async function handleExtend(addMinutes?: number, payload?: Record<string, unknown>) {
+    const mins = (payload?.addMinutes ?? addMinutes) as number | undefined;
+    if (!session || mins === undefined) return;
+    const resolvedMinutes = mins;
     const isOwner = profile.role === 'owner';
     const expired = timer?.isOvertime ?? false;
 
@@ -368,7 +441,7 @@ export function SessionDrawer({
       setError('Time ended — ask the owner to extend.');
       return;
     }
-    if (expired && !(session.grace_hour_used ?? false) && !isOwner && addMinutes !== 60) {
+    if (expired && !(session.grace_hour_used ?? false) && !isOwner && resolvedMinutes !== 60) {
       setError('Only one more hour can be given after time runs out.');
       return;
     }
@@ -378,7 +451,7 @@ export function SessionDrawer({
         ? new Date(session.expected_end_at).getTime()
         : Date.now();
       const update: Record<string, unknown> = {
-        expected_end_at: new Date(base + addMinutes * 60_000).toISOString(),
+        expected_end_at: new Date(base + resolvedMinutes * 60_000).toISOString(),
       };
       // Consume the single grace hour the first time anyone extends after expiry.
       // (Column may not exist yet on older databases; retry without it if so.)
@@ -403,31 +476,36 @@ export function SessionDrawer({
         entity_table: 'sessions',
         entity_id: session.id,
         old_value: { expected_end_at: session.expected_end_at },
-        new_value: { added_minutes: addMinutes, grace_used: wantsGrace },
+        new_value: { added_minutes: resolvedMinutes, grace_used: wantsGrace },
       });
-    });
+    }, { kind: 'session.extend', payload: { addMinutes: resolvedMinutes } });
   }
 
-  async function handleAddFood(item: MenuItem) {
-    if (!session) return;
+  async function handleAddFood(item: MenuItem, payload?: Record<string, unknown>) {
+    const resolvedItem =
+      payload?.itemId
+        ? (menuItems.find((m) => m.id === String(payload.itemId)) ?? item)
+        : item;
+    const itemToUse = resolvedItem ?? item;
+    if (!session || !itemToUse) return;
     await run(async () => {
       const { data: created, error: foodError } = await supabase
         .from('session_food_orders')
         .insert({
           session_id: session.id,
-          menu_item_id: item.id,
-          item_name_snapshot: item.name,
+          menu_item_id: itemToUse.id,
+          item_name_snapshot: itemToUse.name,
           qty: 1,
-          unit_price_snapshot: item.price,
+          unit_price_snapshot: itemToUse.price,
         })
         .select('*')
         .single<SessionFoodOrder>();
       throwOn(foodError);
-      if (item.stock_qty !== null && item.stock_qty > 0) {
+      if (itemToUse.stock_qty !== null && itemToUse.stock_qty > 0) {
         await supabase
           .from('menu_items')
-          .update({ stock_qty: item.stock_qty - 1 })
-          .eq('id', item.id);
+          .update({ stock_qty: itemToUse.stock_qty - 1 })
+          .eq('id', itemToUse.id);
       }
       if (created) {
         setAddedFood((prev) => [...prev, created]);
@@ -439,16 +517,19 @@ export function SessionDrawer({
           old_value: null,
           new_value: {
             session_id: session.id,
-            item: item.name,
+            item: itemToUse.name,
             qty: 1,
-            unit_price: item.price,
+            unit_price: itemToUse.price,
           },
         });
       }
-    });
+    }, { kind: 'session.food_add', payload: { itemId: itemToUse.id } });
   }
 
-  async function handleRemoveFood(orderId: string) {
+  async function handleRemoveFood(orderId: string, payload?: Record<string, unknown>) {
+    const id = String(payload?.orderId ?? orderId);
+    if (!id) return;
+    orderId = id;
     await run(async () => {
       const order =
         visibleFoodOrders.find((o) => o.id === orderId) ??
@@ -477,17 +558,23 @@ export function SessionDrawer({
         new_value: null,
       });
       setRemovedFoodIds((prev) => [...prev, orderId]);
-    });
+    }, { kind: 'session.food_remove', payload: { orderId } });
   }
 
-  async function handleCheckout() {
+  async function handleCheckout(payload?: Record<string, unknown>) {
     if (!session || !timer) return;
+    const pDiscountType = (payload?.discountType ?? discountType) as 'flat' | 'percent';
+    const pDiscountValue = payload?.discountValue ?? discountValue;
+    const pDiscountReason = (payload?.discountReason ?? discountReason) as string;
+    const pPaymentMode = (payload?.paymentMode ?? paymentMode) as PaymentSplit['mode'];
+    const pAmountPaidInput = payload?.amountPaidInput ?? amountPaidInput;
+    const pDiscountValueNum = Math.max(0, Number(pDiscountValue) || 0);
 
     const netPayable = previewBill?.netPayable ?? 0;
     const discountCheck = validateDiscountForStaff({
       profile,
-      discountType,
-      discountValue: discountValueNum,
+      discountType: pDiscountType,
+      discountValue: pDiscountValueNum,
       grossTotal: previewBill?.grossTotal ?? 0,
     });
     if (!discountCheck.allowed) {
@@ -496,11 +583,11 @@ export function SessionDrawer({
     }
 
     const paidNow =
-      paymentMode === 'due'
+      pPaymentMode === 'due'
         ? 0
-        : amountPaidInput.trim() === ''
+        : String(pAmountPaidInput).trim() === ''
           ? netPayable
-          : Math.max(0, Number(amountPaidInput) || 0);
+          : Math.max(0, Number(pAmountPaidInput) || 0);
 
     if (paidNow > netPayable) {
       setError('Paid amount cannot exceed the payable total.');
@@ -525,12 +612,12 @@ export function SessionDrawer({
         extraControllers: session.extra_controllers,
         extraControllerRate: session.extra_controller_rate_snapshot,
         foodSubtotal,
-        discountType,
-        discountValue: discountValueNum,
+        discountType: pDiscountType,
+        discountValue: pDiscountValueNum,
       });
 
       const splits: PaymentSplit[] =
-        paidNow > 0 ? [{ mode: paymentMode, amount: paidNow }] : [];
+        paidNow > 0 ? [{ mode: pPaymentMode, amount: paidNow }] : [];
 
       const { error: closeError } = await supabase
         .from('sessions')
@@ -538,9 +625,9 @@ export function SessionDrawer({
           status: 'completed',
           actual_end_at: endIso,
           paused_at: null,
-          discount_type: discountValueNum > 0 ? discountType : null,
-          discount_value: discountValueNum,
-          discount_reason: discountReason.trim() || null,
+          discount_type: pDiscountValueNum > 0 ? pDiscountType : null,
+          discount_value: pDiscountValueNum,
+          discount_reason: pDiscountReason.trim() || null,
           gaming_subtotal: closing.gamingSubtotal,
           food_subtotal: closing.foodSubtotal,
           final_total: closing.netPayable,
@@ -554,7 +641,7 @@ export function SessionDrawer({
       const { error: auditError } = await supabase.from('audit_logs').insert({
         actor_id: profile.id,
         action:
-          discountValueNum > 0
+          pDiscountValueNum > 0
             ? 'session.checkout_with_discount'
             : 'session.checkout',
         entity_table: 'sessions',
@@ -568,9 +655,9 @@ export function SessionDrawer({
           status: 'completed',
           gaming_subtotal: closing.gamingSubtotal,
           food_subtotal: closing.foodSubtotal,
-          discount_type: discountValueNum > 0 ? discountType : null,
-          discount_value: discountValueNum,
-          discount_reason: discountReason.trim() || null,
+          discount_type: pDiscountValueNum > 0 ? pDiscountType : null,
+          discount_value: pDiscountValueNum,
+          discount_reason: pDiscountReason.trim() || null,
           final_total: closing.netPayable,
           amount_paid: paidNow,
           payment_mode: paymentMode,
@@ -603,23 +690,34 @@ export function SessionDrawer({
           price: Number(o.unit_price_snapshot),
         })),
         foodSubtotal: closing.foodSubtotal,
-        discountType: discountValueNum > 0 ? discountType : null,
-        discountValue: discountValueNum,
-        discountReason: discountReason.trim() || null,
+        discountType: pDiscountValueNum > 0 ? pDiscountType : null,
+        discountValue: pDiscountValueNum,
+        discountReason: pDiscountReason.trim() || null,
         grossTotal: closing.grossTotal,
         netPayable: closing.netPayable,
         amountPaid: paidNow,
-        paymentMode,
+        paymentMode: pPaymentMode,
         closedBy: profile.full_name,
         currencySymbol,
         gstNumber,
         gstRate: gstRate ?? 0,
       };
       setReceipt(receiptData);
+    }, {
+      kind: 'session.checkout',
+      payload: {
+        discountType: pDiscountType,
+        discountValue: pDiscountValue,
+        discountReason: pDiscountReason,
+        paymentMode: pPaymentMode,
+        amountPaidInput: pAmountPaidInput,
+      },
     });
   }
 
-  async function switchNowPlaying(gameId: string | null) {
+  async function switchNowPlaying(gameId: string | null, payload?: Record<string, unknown>) {
+    const targetGameId = (payload?.gameId ?? gameId) as string | null;
+    gameId = targetGameId;
     if (!session) return;
     try {
       // Close any currently open event.
@@ -656,7 +754,12 @@ export function SessionDrawer({
         .order('started_at', { ascending: true });
       if (refreshed) setGameEvents(refreshed as SessionGameEvent[]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not switch game.');
+      if (isNetworkError(err)) {
+        enqueue('session.switch_game', { gameId });
+        setError('Action queued — will sync when online.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not switch game.');
+      }
     }
   }
 
@@ -924,7 +1027,7 @@ export function SessionDrawer({
                     variant="outline"
                     className="flex-1"
                     disabled={busy}
-                    onClick={session.status === 'paused' ? handleResume : handlePause}
+                    onClick={session.status === 'paused' ? () => handleResume() : () => handlePause()}
                   >
                     {session.status === 'paused' ? 'Resume' : 'Pause'}
                   </Button>
@@ -962,7 +1065,7 @@ export function SessionDrawer({
                         type="button"
                         size="sm"
                         disabled={busy || !transferTarget}
-                        onClick={handleTransfer}
+                        onClick={() => handleTransfer()}
                       >
                         {busy ? 'Moving…' : 'Confirm transfer'}
                       </Button>
@@ -1284,7 +1387,7 @@ export function SessionDrawer({
                   type="button"
                   className="w-full"
                   disabled={busy}
-                  onClick={handleCheckout}
+                  onClick={() => handleCheckout()}
                 >
                   {busy ? 'Closing…' : 'Close session & collect'}
                 </Button>
