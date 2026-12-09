@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View, Pressable, Modal, TextInput, Alert } from "react-native";
 import { useRouter } from "expo-router";
-import { listSessions, listStations, startSession, closeSession } from "../../src/lib/data";
+import { listSessions, listStations, startSession, closeSession, getCustomer, listSessionsByPhone } from "../../src/lib/data";
 import { formatMoney } from "../../src/lib/billing";
 import type { Session, Station } from "../../src/types/database";
 
@@ -26,6 +26,28 @@ export default function SessionsScreen() {
   useEffect(() => {
     refresh();
   }, [filter]);
+
+  const [phoneHint, setPhoneHint] = useState<string | null>(null);
+
+  const handlePhoneText = async () => {
+    const raw = phone.trim();
+    if (!raw) {
+      setName("");
+      setPhoneHint(null);
+      return;
+    }
+    const c = await getCustomer(raw);
+    if (c?.name && !name.trim()) setName(c.name);
+    const visits = await listSessionsByPhone(raw);
+    const count = visits.length;
+    setPhoneHint(
+      c
+        ? `Existing customer · ${count} visit${count === 1 ? "" : "s"}`
+        : count
+          ? `New number · ${count} past visit${count === 1 ? "" : "s"} on file`
+          : "New customer"
+    );
+  };
 
   const handleStart = async () => {
     const res = await startSession({ stationId, phone: phone.trim(), name: name.trim(), expectedMinutes: expected ? Number(expected) : null });
@@ -90,7 +112,10 @@ export default function SessionsScreen() {
                 </Pressable>
               ))}
             </ScrollView>
-            <TextInput placeholder="Phone" placeholderTextColor="#64748b" value={phone} onChangeText={setPhone} style={{ backgroundColor: "#1e293b", color: "#f1f5f9", padding: 10, borderRadius: 8, marginBottom: 8 }} keyboardType="phone-pad" />
+            <TextInput placeholder="Phone" placeholderTextColor="#64748b" value={phone} onChangeText={(v) => { setPhone(v); setPhoneHint(null); }} onEndEditing={handlePhoneText} style={{ backgroundColor: "#1e293b", color: "#f1f5f9", padding: 10, borderRadius: 8, marginBottom: 4 }} keyboardType="phone-pad" />
+            {phoneHint ? (
+              <Text style={{ color: "#34d399", fontSize: 12, marginBottom: 8 }}>{phoneHint}</Text>
+            ) : null}
             <TextInput placeholder="Name (optional)" placeholderTextColor="#64748b" value={name} onChangeText={setName} style={{ backgroundColor: "#1e293b", color: "#f1f5f9", padding: 10, borderRadius: 8, marginBottom: 8 }} />
             <TextInput placeholder="Expected minutes (optional)" placeholderTextColor="#64748b" value={expected} onChangeText={setExpected} style={{ backgroundColor: "#1e293b", color: "#f1f5f9", padding: 10, borderRadius: 8, marginBottom: 12 }} keyboardType="numeric" />
             <View style={{ flexDirection: "row", gap: 8 }}>

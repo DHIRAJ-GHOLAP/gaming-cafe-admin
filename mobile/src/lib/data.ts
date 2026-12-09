@@ -11,7 +11,7 @@ import type {
 import { supabase, hasSupabaseEnv } from "./supabase/client";
 import { demoDb, demoId } from "./demo/store";
 import { getSessionContext } from "./auth";
-import { computeSessionBill } from "./billing";
+import { computeSessionBill, resolveEffectiveHourlyRate } from "./billing";
 
 export type FoodOrderRow = SessionFoodOrder;
 
@@ -175,6 +175,8 @@ export async function startSession(args: {
     const db = demoDb();
     const station = db.stations.find((s) => s.id === args.stationId);
     if (!station) return { error: "Station not found." };
+    const gameRates = (args.gameIds ?? []).map((id) => db.games.find((g) => g.id === id)?.hourly_rate ?? 0);
+    const rate = resolveEffectiveHourlyRate(station.hourly_rate, gameRates);
     const live = db.sessions.find((s) => s.station_id === args.stationId && (s.status === "active" || s.status === "paused"));
     if (live) return { error: "This station already has a live session." };
     if (!args.phone) return { error: "Customer phone is required." };
@@ -198,7 +200,7 @@ export async function startSession(args: {
       total_paused_seconds: 0,
       grace_hour_used: false,
       status: "active",
-      hourly_rate_snapshot: station.hourly_rate,
+      hourly_rate_snapshot: rate,
       extra_controllers: args.extraControllers ?? 0,
       extra_controller_rate_snapshot: station.extra_controller_rate,
       game_ids: args.gameIds ?? [],
@@ -230,8 +232,14 @@ export async function startSession(args: {
   const { data: station } = await sb.from("stations").select("hourly_rate, extra_controller_rate").eq("id", args.stationId).maybeSingle<{ hourly_rate: number; extra_controller_rate: number }>();
   if (!station) return { error: "Station not found." };
 
+  let gameRates: number[] = [];
+  if ((args.gameIds ?? []).length > 0) {
+    const { data: games } = await sb.from("games_catalog").select("hourly_rate").in("id", args.gameIds as string[]);
+    gameRates = (games ?? []).map((g: { hourly_rate: number }) => Number(g.hourly_rate ?? 0));
+  }
+  const rate = resolveEffectiveHourlyRate(Number(station.hourly_rate ?? 0), gameRates);
+
   const sessionId = newId();
-  const rate = Number(station.hourly_rate ?? 0);
   const { data: inserted, error: insertError } = await sb
     .from("sessions")
     .upsert(

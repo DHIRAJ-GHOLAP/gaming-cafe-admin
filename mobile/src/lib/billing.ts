@@ -86,7 +86,17 @@ export function computeSessionBill(params: {
 }
 
 export function resolveEffectiveHourlyRate(stationRate: number, titleRates: number[] = []): number {
-  return Math.max(Math.max(0, Number(stationRate) || 0), ...titleRates.map((r) => Math.max(0, Number(r) || 0)));
+  const gameRates = titleRates.map((r) => Math.max(0, Number(r) || 0)).filter((r) => r > 0);
+  // Game special rates win over the station rate (PS5 price conflict fix).
+  if (gameRates.length > 0) return Math.max(...gameRates);
+  return Math.max(0, Number(stationRate) || 0);
+}
+
+export function multiplayerSessionHourlyCost(stationMultiplayerRate: number, playerCount: number): number {
+  const rate = Math.max(0, Number(stationMultiplayerRate) || 0);
+  const players = Math.max(1, Number(playerCount) || 1);
+  // Multiplayer extension charges the multiplayer rate per player.
+  return rate * players;
 }
 
 export function resolveStationVisualStatus(
