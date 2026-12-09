@@ -78,11 +78,19 @@ CREATE POLICY "menu_items_update_manager" ON menu_items
   FOR UPDATE USING (public.is_manager_level())
   WITH CHECK (public.is_manager_level());
 
--- Audit log and feedback: managers can read them.
-DROP POLICY IF EXISTS "audit_logs_select_manager" ON audit_logs;
-CREATE POLICY "audit_logs_select_manager" ON audit_logs
-  FOR SELECT USING (public.is_manager_level());
+-- Audit log and feedback: managers can read them. Each table is skipped when
+-- it does not exist yet, so this file also runs on an older database.
+DO $$
+BEGIN
+  IF to_regclass('public.audit_logs') IS NOT NULL THEN
+    DROP POLICY IF EXISTS "audit_logs_select_manager" ON audit_logs;
+    CREATE POLICY "audit_logs_select_manager" ON audit_logs
+      FOR SELECT USING (public.is_manager_level());
+  END IF;
 
-DROP POLICY IF EXISTS "feedback_select_manager" ON feedback;
-CREATE POLICY "feedback_select_manager" ON feedback
-  FOR SELECT USING (public.is_manager_level());
+  IF to_regclass('public.feedback') IS NOT NULL THEN
+    DROP POLICY IF EXISTS "feedback_select_manager" ON feedback;
+    CREATE POLICY "feedback_select_manager" ON feedback
+      FOR SELECT USING (public.is_manager_level());
+  END IF;
+END $$;
