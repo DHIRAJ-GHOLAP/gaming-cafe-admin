@@ -253,16 +253,43 @@ export function SessionDrawer({
 
   async function handleExtend(addMinutes: number) {
     if (!session) return;
+    const isOwner = profile.role === 'owner';
+    const expired = timer?.isOvertime ?? false;
+
+    // Once the booked time has run out, a non-owner may grant exactly one
+    // extra hour. Anything beyond that needs the owner.
+    if (expired && (session.grace_hour_used ?? false) && !isOwner) {
+      setError('Time ended — ask the owner to extend.');
+      return;
+    }
+    if (expired && !(session.grace_hour_used ?? false) && !isOwner && addMinutes !== 60) {
+      setError('Only one more hour can be given after time runs out.');
+      return;
+    }
+
     await run(async () => {
       const base = session.expected_end_at
         ? new Date(session.expected_end_at).getTime()
         : Date.now();
-      const { error: extendError } = await supabase
+      const update: Record<string, unknown> = {
+        expected_end_at: new Date(base + addMinutes * 60_000).toISOString(),
+      };
+      // Consume the single grace hour the first time anyone extends after expiry.
+      // (Column may not exist yet on older databases; retry without it if so.)
+      const wantsGrace = expired && !((session.grace_hour_used ?? false) ?? false);
+      if (wantsGrace) update.grace_hour_used = true;
+
+      let { error: extendError } = await supabase
         .from('sessions')
-        .update({
-          expected_end_at: new Date(base + addMinutes * 60_000).toISOString(),
-        })
+        .update(update)
         .eq('id', session.id);
+      if (extendError && /grace_hour_used/i.test(extendError.message)) {
+        delete update.grace_hour_used;
+        ({ error: extendError } = await supabase
+          .from('sessions')
+          .update(update)
+          .eq('id', session.id));
+      }
       throwOn(extendError);
     });
   }
@@ -661,21 +688,52 @@ export function SessionDrawer({
 
                 <div className="space-y-2">
                   <Label>Extend</Label>
-                  <div className="flex gap-2">
-                    {EXTENSIONS.map((mins) => (
-                      <Button
-                        key={mins}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="flex-1 tabular-nums"
-                        disabled={busy}
-                        onClick={() => handleExtend(mins)}
-                      >
-                        +{mins}m
-                      </Button>
-                    ))}
-                  </div>
+                  {(() => {
+                    const expired = timer?.isOvertime ?? false;
+                    const graceAvailable = expired && !(session.grace_hour_used ?? false);
+                    const graceUsed = expired && (session.grace_hour_used ?? false);
+                    const isOwner = profile.role === 'owner';
+
+                    if (graceUsed && !isOwner) {
+                      return (
+                        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                          Time ended — ask the owner to extend.
+                        </p>
+                      );
+                    }
+
+                    const allowed =
+                      !expired || graceAvailable
+                        ? graceAvailable
+                          ? [60]
+                          : EXTENSIONS
+                        : EXTENSIONS;
+
+                    return (
+                      <>
+                        {graceAvailable && (
+                          <p className="text-[10px] text-amber-300">
+                            Time ended — one extra hour available (once).
+                          </p>
+                        )}
+                        <div className="flex gap-2">
+                          {allowed.map((mins) => (
+                            <Button
+                              key={mins}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="flex-1 tabular-nums"
+                              disabled={busy}
+                              onClick={() => handleExtend(mins)}
+                            >
+                              +{mins}m
+                            </Button>
+                          ))}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div className="space-y-1.5 border-t border-[#1e1e22] pt-4 text-[11px]">

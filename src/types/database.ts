@@ -81,6 +81,7 @@ export interface Session {
   actual_end_at: string | null;
   paused_at: string | null;
   total_paused_seconds: number;
+  grace_hour_used: boolean;
   status: SessionStatus;
   hourly_rate_snapshot: number;
   extra_controllers: number;

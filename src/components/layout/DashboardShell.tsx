@@ -28,7 +28,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Floor', icon: LayoutGrid },
-  { href: '/bookings', label: 'Bookings', icon: CalendarClock },
+  { href: '/bookings', label: 'Bookings', icon: CalendarClock, ownerOnly: true },
   { href: '/customers', label: 'Customers', icon: Users },
   { href: '/announcements', label: 'Announcements', icon: Megaphone, ownerOnly: true },
   { href: '/finance', label: 'Finance', icon: Landmark, ownerOnly: true },

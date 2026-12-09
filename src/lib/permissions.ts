@@ -10,6 +10,7 @@ export type NavRouteKey =
   | 'settings';
 
 export const OWNER_ONLY_ROUTES: string[] = [
+  '/bookings',
   '/announcements',
   '/finance',
   '/audit-logs',
