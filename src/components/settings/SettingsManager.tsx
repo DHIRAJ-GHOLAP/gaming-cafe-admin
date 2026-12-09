@@ -7,6 +7,7 @@ import {
   Coffee,
   Users,
   Sliders,
+  MessageCircle,
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
@@ -17,15 +18,23 @@ import {
   CafeDefaultsTab,
   StaffTab,
 } from '@/components/settings/StaffAndDefaultsTabs';
+import { WhatsAppApiTab } from '@/components/settings/WhatsAppApiTab';
 import type {
   CafeSettings,
   GameCatalogItem,
   MenuItem,
   Profile,
   Station,
+  WhatsAppCredentials,
 } from '@/types/database';
 
-type SettingsTabKey = 'stations' | 'games' | 'menu' | 'staff' | 'defaults';
+type SettingsTabKey =
+  | 'stations'
+  | 'games'
+  | 'menu'
+  | 'staff'
+  | 'defaults'
+  | 'whatsapp';
 
 interface SettingsManagerProps {
   currentUserId: string;
@@ -34,6 +43,7 @@ interface SettingsManagerProps {
   initialGames: GameCatalogItem[];
   initialMenu: MenuItem[];
   initialProfiles: Profile[];
+  initialWhatsAppCredentials: WhatsAppCredentials;
 }
 
 const TABS: {
@@ -46,6 +56,7 @@ const TABS: {
   { key: 'menu', label: 'Food & Snacks', icon: Coffee },
   { key: 'staff', label: 'Staff & RBAC', icon: Users },
   { key: 'defaults', label: 'Cafe & WhatsApp', icon: Sliders },
+  { key: 'whatsapp', label: 'WhatsApp API', icon: MessageCircle },
 ];
 
 export function SettingsManager({
@@ -55,6 +66,7 @@ export function SettingsManager({
   initialGames,
   initialMenu,
   initialProfiles,
+  initialWhatsAppCredentials,
 }: SettingsManagerProps) {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>('stations');
   const [settings, setSettings] = useState<CafeSettings>(initialSettings);
@@ -62,6 +74,8 @@ export function SettingsManager({
   const [games, setGames] = useState<GameCatalogItem[]>(initialGames);
   const [menu, setMenu] = useState<MenuItem[]>(initialMenu);
   const [profiles, setProfiles] = useState<Profile[]>(initialProfiles);
+  const [whatsAppCredentials, setWhatsAppCredentials] =
+    useState<WhatsAppCredentials>(initialWhatsAppCredentials);
   const [notice, setNotice] = useState<{ msg: string; isError: boolean } | null>(
     null
   );
@@ -200,6 +214,14 @@ export function SettingsManager({
         <CafeDefaultsTab
           settings={settings}
           onChange={setSettings}
+          onNotice={showNotice}
+        />
+      )}
+
+      {activeTab === 'whatsapp' && (
+        <WhatsAppApiTab
+          credentials={whatsAppCredentials}
+          onChange={setWhatsAppCredentials}
           onNotice={showNotice}
         />
       )}

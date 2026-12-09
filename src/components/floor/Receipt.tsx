@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { buildWhatsAppLink } from '@/lib/whatsapp';
 import { cn, formatCurrency } from '@/lib/utils';
 
 export interface ReceiptData {
@@ -51,13 +52,91 @@ function formatDuration(sec: number) {
   return `${h}h ${m}m`;
 }
 
+function buildReceiptMessage(data: ReceiptData) {
+  const sym = data.currencySymbol;
+  const lines = [
+    `*${data.cafeName}* — Receipt`,
+    `Station: ${data.stationName} (#${String(data.slotNumber).padStart(2, '0')})`,
+    `Customer: ${data.customerName || 'Guest'}`,
+    `Games: ${data.games.length ? data.games.join(', ') : '—'}`,
+    `Start: ${formatTime(data.startedAt)}`,
+    `End: ${formatTime(data.endedAt)}`,
+    `Duration: ${formatDuration(data.durationSeconds)}`,
+    '',
+    `Gaming (${formatCurrency(data.hourlyRate, sym)}/hr): ${formatCurrency(data.gamingCharge, sym)}`,
+  ];
+  if (data.extraControllers > 0 || data.controllerCharge > 0) {
+    lines.push(
+      `Extra players${data.extraControllers > 0 ? ` ×${data.extraControllers}` : ''}: ${formatCurrency(
+        data.controllerCharge,
+        sym
+      )}`
+    );
+  }
+  for (const f of data.foodItems) {
+    lines.push(`${f.name} ×${f.qty}: ${formatCurrency(f.price * f.qty, sym)}`);
+  }
+  lines.push(`Gross total: ${formatCurrency(data.grossTotal, sym)}`);
+  if (data.discountValue > 0) {
+    lines.push(
+      `Discount${data.discountReason ? ` (${data.discountReason})` : ''}: -${formatCurrency(
+        data.grossTotal - data.netPayable,
+        sym
+      )}`
+    );
+  }
+  lines.push(`*Net payable: ${formatCurrency(data.netPayable, sym)}*`);
+  lines.push(`Paid (${data.paymentMode}): ${formatCurrency(data.amountPaid, sym)}`);
+  if (data.amountPaid < data.netPayable) {
+    lines.push(`Due: ${formatCurrency(data.netPayable - data.amountPaid, sym)}`);
+  }
+  if (data.gstNumber) {
+    lines.push(`GSTIN: ${data.gstNumber}`);
+  }
+  lines.push('', 'Thank you, visit again!');
+  return lines.join('\n');
+}
+
 export function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => void }) {
   const supabase = useMemo(() => createClient(), []);
   const [rating, setRating] = useState<number | null>(null);
   const [comment, setComment] = useState('');
   const [sent, setSent] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [waState, setWaState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [waError, setWaError] = useState<string | null>(null);
   const sym = data.currencySymbol;
+
+  async function sendWhatsApp() {
+    const message = buildReceiptMessage(data);
+    const link = buildWhatsAppLink(data.customerPhone, message);
+    setWaState('sending');
+    setWaError(null);
+    try {
+      const res = await fetch('/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: data.customerPhone, message }),
+      });
+      const result = (await res.json().catch(() => ({}))) as {
+        sent?: boolean;
+        fallback?: boolean;
+        error?: string;
+      };
+      if (result.sent) {
+        setWaState('sent');
+        return;
+      }
+      // No Cloud API credentials, or the staff member is not an owner:
+      // open WhatsApp with the receipt text ready to send.
+      window.open(link, '_blank', 'noopener,noreferrer');
+      setWaState('idle');
+      if (!result.fallback) setWaError(result.error || null);
+    } catch {
+      window.open(link, '_blank', 'noopener,noreferrer');
+      setWaState('idle');
+    }
+  }
 
   async function submitFeedback() {
     if (rating === null) return;
@@ -120,10 +199,11 @@ export function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => v
             </span>
             <span className="tabular-nums text-zinc-100">{formatCurrency(data.gamingCharge, sym)}</span>
           </div>
-          {data.extraControllers > 0 && (
+          {(data.extraControllers > 0 || data.controllerCharge > 0) && (
             <div className="flex justify-between">
               <span className="text-zinc-400">
-                Controllers ×{data.extraControllers} ({formatCurrency(data.extraControllerRate, sym)}/hr)
+                Extra players{data.extraControllers > 0 ? ` ×${data.extraControllers}` : ''} (
+                {formatCurrency(data.extraControllerRate, sym)}/hr)
               </span>
               <span className="tabular-nums text-zinc-100">{formatCurrency(data.controllerCharge, sym)}</span>
             </div>
@@ -239,7 +319,27 @@ export function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => v
           )}
         </div>
 
-        <div className="no-print mt-4 flex gap-2">
+        <div className="no-print mt-4 space-y-2">
+          <button
+            type="button"
+            disabled={waState === 'sending'}
+            onClick={sendWhatsApp}
+            className="w-full rounded-md bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+          >
+            {waState === 'sending'
+              ? 'Sending…'
+              : waState === 'sent'
+                ? 'Receipt sent on WhatsApp'
+                : 'Send receipt on WhatsApp'}
+          </button>
+          {waError && (
+            <p className="text-[10px] text-amber-300 text-center">
+              {waError} Opened WhatsApp instead.
+            </p>
+          )}
+        </div>
+
+        <div className="no-print mt-2 flex gap-2">
           <button
             type="button"
             onClick={() => window.print()}

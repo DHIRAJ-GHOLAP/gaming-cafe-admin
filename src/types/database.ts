@@ -43,6 +43,15 @@ export interface CafeSettings {
   updated_at: string;
 }
 
+export interface WhatsAppCredentials {
+  id: number;
+  phone_number_id: string | null;
+  access_token: string | null;
+  business_account_id: string | null;
+  verify_token: string | null;
+  updated_at: string;
+}
+
 export interface Station {
   id: string;
   slot_number: number;
@@ -123,6 +132,15 @@ export interface SessionFoodOrder {
   qty: number;
   unit_price_snapshot: number;
   line_total: number;
+  created_at: string;
+}
+
+export interface SessionControllerEvent {
+  id: string;
+  session_id: string;
+  started_at: string;
+  ended_at: string | null;
+  created_by: string | null;
   created_at: string;
 }
 

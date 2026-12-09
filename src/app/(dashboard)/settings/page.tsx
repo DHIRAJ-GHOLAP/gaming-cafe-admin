@@ -8,6 +8,7 @@ import type {
   MenuItem,
   Profile,
   Station,
+  WhatsAppCredentials,
 } from '@/types/database';
 
 export default async function SettingsPage() {
@@ -36,6 +37,7 @@ export default async function SettingsPage() {
     { data: games },
     { data: menu },
     { data: profiles },
+    { data: whatsAppCredentials },
   ] = await Promise.all([
     supabase.from('cafe_settings').select('*').eq('id', 1).single<CafeSettings>(),
     supabase
@@ -60,6 +62,11 @@ export default async function SettingsPage() {
       .select('*')
       .order('created_at', { ascending: true })
       .returns<Profile[]>(),
+    supabase
+      .from('whatsapp_credentials')
+      .select('*')
+      .eq('id', 1)
+      .maybeSingle<WhatsAppCredentials>(),
   ]);
 
   const safeSettings: CafeSettings = settings ?? {
@@ -76,6 +83,15 @@ export default async function SettingsPage() {
     updated_at: new Date(0).toISOString(),
   };
 
+  const safeWhatsAppCredentials: WhatsAppCredentials = whatsAppCredentials ?? {
+    id: 1,
+    phone_number_id: null,
+    access_token: null,
+    business_account_id: null,
+    verify_token: null,
+    updated_at: new Date(0).toISOString(),
+  };
+
   return (
     <SettingsManager
       currentUserId={user.id}
@@ -84,6 +100,7 @@ export default async function SettingsPage() {
       initialGames={games ?? []}
       initialMenu={menu ?? []}
       initialProfiles={profiles ?? []}
+      initialWhatsAppCredentials={safeWhatsAppCredentials}
     />
   );
 }

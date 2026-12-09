@@ -7,13 +7,14 @@ import {
   type CustomerRow,
 } from '@/components/customers/CustomerDirectory';
 import { getLoyaltyTier } from '@/lib/loyalty';
-import { computeSessionBill } from '@/lib/billing';
+import { computeControllerSeconds, computeSessionBill } from '@/lib/billing';
 import type { ReceiptData } from '@/components/floor/Receipt';
 import type {
   CafeSettings,
   Customer,
   GameCatalogItem,
   Session,
+  SessionControllerEvent,
   SessionFoodOrder,
   Station,
 } from '@/types/database';
@@ -51,6 +52,7 @@ async function CustomersContent() {
     { data: foodOrders },
     { data: games },
     { data: profiles },
+    { data: controllerEvents },
   ] = await Promise.all([
     supabase.from('customers').select('*').returns<Customer[]>(),
     supabase.from('sessions').select('*').returns<Session[]>(),
@@ -69,6 +71,10 @@ async function CustomersContent() {
       .from('profiles')
       .select('id, full_name')
       .returns<{ id: string; full_name: string }[]>(),
+    supabase
+      .from('session_controller_events')
+      .select('*')
+      .returns<SessionControllerEvent[]>(),
   ]);
 
   const stationById = new Map((stations ?? []).map((s) => [s.id, s]));
@@ -81,6 +87,13 @@ async function CustomersContent() {
     foodBySession.set(order.session_id, list);
   }
 
+  const playersBySession = new Map<string, SessionControllerEvent[]>();
+  for (const event of controllerEvents ?? []) {
+    const list = playersBySession.get(event.session_id) ?? [];
+    list.push(event);
+    playersBySession.set(event.session_id, list);
+  }
+
   const currencySymbol = settings?.currency_symbol ?? '₹';
 
   // Rebuild the receipt of a closed session from the saved rows, so staff can
@@ -91,11 +104,24 @@ async function CustomersContent() {
     const hourlyRate = Number(session.hourly_rate_snapshot) || 0;
     const foodSubtotal = Number(session.food_subtotal) || 0;
     const discountValue = Number(session.discount_value) || 0;
+    const players = playersBySession.get(session.id) ?? [];
+    const controllerSeconds =
+      players.length > 0
+        ? computeControllerSeconds({
+            events: players,
+            sessionStartMs: new Date(session.started_at).getTime(),
+            effectiveEndMs: new Date(
+              session.actual_end_at ?? session.started_at
+            ).getTime(),
+            maxSeconds: elapsedSeconds,
+          })
+        : undefined;
     const bill = computeSessionBill({
       elapsedSeconds,
       hourlyRate,
       extraControllers: session.extra_controllers,
       extraControllerRate: Number(session.extra_controller_rate_snapshot) || 0,
+      controllerSeconds,
       foodSubtotal,
       discountType: session.discount_type,
       discountValue,

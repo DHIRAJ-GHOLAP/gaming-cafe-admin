@@ -62,6 +62,37 @@ export function computeSessionTimer(
   };
 }
 
+export interface ControllerEventLike {
+  started_at: string;
+  ended_at: string | null;
+}
+
+/** Active seconds for each extra player, clipped to the session window.
+ *  A player is billed from the time they join until they are removed. */
+export function computeControllerSeconds(params: {
+  events: ControllerEventLike[];
+  sessionStartMs: number;
+  effectiveEndMs: number;
+  maxSeconds?: number;
+}): number {
+  let total = 0;
+  for (const event of params.events) {
+    const start = Math.max(
+      params.sessionStartMs,
+      new Date(event.started_at).getTime()
+    );
+    const end = Math.min(
+      params.effectiveEndMs,
+      event.ended_at ? new Date(event.ended_at).getTime() : params.effectiveEndMs
+    );
+    if (end > start) total += Math.floor((end - start) / 1000);
+  }
+  if (params.maxSeconds !== undefined) {
+    total = Math.min(total, Math.max(0, params.maxSeconds));
+  }
+  return total;
+}
+
 export interface LiveBillBreakdown {
   gamingCharge: number;
   controllerCharge: number;
@@ -78,15 +109,25 @@ export function computeSessionBill(params: {
   hourlyRate: number;
   extraControllers: number;
   extraControllerRate: number;
+  /** Total active seconds of all extra players. When set, it replaces the
+   *  flat "count × session time" charge, so players added or removed during
+   *  the session pay only for their own time. */
+  controllerSeconds?: number;
   foodSubtotal: number;
   discountType?: DiscountType | null;
   discountValue?: number;
 }): LiveBillBreakdown {
   const hours = Math.max(0, params.elapsedSeconds) / 3600;
   const gamingCharge = Math.round(hours * Math.max(0, params.hourlyRate));
-  const controllerCharge = Math.round(
-    hours * Math.max(0, params.extraControllers) * Math.max(0, params.extraControllerRate)
-  );
+  const controllerCharge =
+    params.controllerSeconds !== undefined
+      ? Math.round(
+          (Math.max(0, params.controllerSeconds) / 3600) *
+            Math.max(0, params.extraControllerRate)
+        )
+      : Math.round(
+          hours * Math.max(0, params.extraControllers) * Math.max(0, params.extraControllerRate)
+        );
   const gamingSubtotal = gamingCharge + controllerCharge;
   const foodSubtotal = Math.max(0, Math.round(params.foodSubtotal));
   const grossTotal = gamingSubtotal + foodSubtotal;

@@ -21,7 +21,7 @@ async function requireOwner() {
     .eq('id', user.id)
     .single<Profile>();
   if (!profile || !profile.is_active || profile.role !== 'owner') return null;
-  return profile;
+  return { profile, supabase };
 }
 
 export async function POST(request: Request) {
@@ -38,13 +38,21 @@ export async function POST(request: Request) {
     );
   }
 
-  const profile = await requireOwner();
-  if (!profile) {
+  const owner = await requireOwner();
+  if (!owner) {
     return NextResponse.json({ error: 'Forbidden: Owner only' }, { status: 403 });
   }
+  const { supabase } = owner;
 
-  const token = process.env.WHATSAPP_TOKEN;
-  const phoneId = process.env.WHATSAPP_PHONE_ID;
+  // Credentials saved in Settings win; env vars are the fallback.
+  const { data: saved } = await supabase
+    .from('whatsapp_credentials')
+    .select('phone_number_id, access_token')
+    .eq('id', 1)
+    .maybeSingle<{ phone_number_id: string | null; access_token: string | null }>();
+
+  const token = saved?.access_token?.trim() || process.env.WHATSAPP_TOKEN;
+  const phoneId = saved?.phone_number_id?.trim() || process.env.WHATSAPP_PHONE_ID;
 
   let body: unknown;
   try {

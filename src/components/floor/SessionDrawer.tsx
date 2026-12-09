@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
 import {
+  computeControllerSeconds,
   computeSessionBill,
   computeSessionTimer,
   resolveEffectiveHourlyRate,
@@ -27,6 +28,7 @@ import type {
   PaymentSplit,
   Profile,
   Session,
+  SessionControllerEvent,
   SessionFoodOrder,
   SessionGameEvent,
   Station,
@@ -112,6 +114,8 @@ export function SessionDrawer({
   const [removedFoodIds, setRemovedFoodIds] = useState<string[]>([]);
   const [gameEvents, setGameEvents] = useState<SessionGameEvent[]>([]);
   const [nowPlayingGameId, setNowPlayingGameId] = useState<string | null>(null);
+  // One row per extra player, so each player is billed for their own time.
+  const [controllerEvents, setControllerEvents] = useState<SessionControllerEvent[]>([]);
 
   // Checkout form
   const [discountType, setDiscountType] = useState<'flat' | 'percent'>('percent');
@@ -173,8 +177,52 @@ export function SessionDrawer({
     };
   }, [session, supabase]);
 
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase
+        .from('session_controller_events')
+        .select('*')
+        .eq('session_id', session.id)
+        .order('started_at', { ascending: true });
+      if (cancelled) return;
+      setControllerEvents((data ?? []) as SessionControllerEvent[]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session, supabase]);
+
 
   const discountValueNum = Math.max(0, Number(discountValue) || 0);
+
+  const extraControllerRate = resolvePricingSettings(settings).extra_controller_hourly_rate;
+  const canBillControllers = extraControllerRate > 0;
+
+  const activeExtraPlayers =
+    controllerEvents.length > 0
+      ? controllerEvents.filter((ev) => !ev.ended_at).length
+      : Number(session?.extra_controllers ?? 0);
+
+  // Extra players are billed only for the time they were added.
+  const liveControllerSeconds = useMemo(() => {
+    if (!session) return undefined;
+    if (controllerEvents.length === 0) {
+      // Sessions from before per-player timing keep the saved count.
+      return Number(session.extra_controllers) > 0 ? undefined : 0;
+    }
+    const endMs =
+      session.status === 'paused' && session.paused_at
+        ? new Date(session.paused_at).getTime()
+        : nowMs;
+    return computeControllerSeconds({
+      events: controllerEvents,
+      sessionStartMs: new Date(session.started_at).getTime(),
+      effectiveEndMs: endMs,
+      maxSeconds: timer?.elapsedSeconds,
+    });
+  }, [session, controllerEvents, nowMs, timer?.elapsedSeconds]);
 
   const previewBill =
     session && timer
@@ -183,6 +231,7 @@ export function SessionDrawer({
           hourlyRate: liveRate,
           extraControllers: session.extra_controllers,
           extraControllerRate: session.extra_controller_rate_snapshot,
+          controllerSeconds: liveControllerSeconds,
           foodSubtotal,
           discountType,
           discountValue: discountValueNum,
@@ -294,6 +343,17 @@ export function SessionDrawer({
           started_at: inserted.started_at,
           created_by: profile.id,
         });
+      }
+
+      if (pads > 0) {
+        // One timing row per extra player, starting with the session.
+        await supabase.from('session_controller_events').insert(
+          Array.from({ length: pads }, () => ({
+            session_id: inserted.id,
+            started_at: inserted.started_at,
+            created_by: profile.id,
+          }))
+        );
       }
 
       await supabase.from('audit_logs').insert({
@@ -528,6 +588,82 @@ export function SessionDrawer({
     }, { kind: 'session.food_remove', payload: { orderId, menuItemId: order?.menu_item_id ?? null, profileId: profile.id } });
   }
 
+  async function handleAddPlayer() {
+    if (!session) return;
+    await run(async () => {
+      const startedAt = new Date().toISOString();
+      const { data, error: insertError } = await supabase
+        .from('session_controller_events')
+        .insert({
+          session_id: session.id,
+          started_at: startedAt,
+          created_by: profile.id,
+        })
+        .select('*')
+        .single<SessionControllerEvent>();
+      throwOn(insertError);
+
+      const nextCount = Number(session.extra_controllers) + 1;
+      const { error: countError } = await supabase
+        .from('sessions')
+        .update({
+          extra_controllers: nextCount,
+          extra_controller_rate_snapshot:
+            Number(session.extra_controller_rate_snapshot) > 0
+              ? session.extra_controller_rate_snapshot
+              : extraControllerRate,
+        })
+        .eq('id', session.id);
+      throwOn(countError);
+
+      if (data) setControllerEvents((prev) => [...prev, data]);
+      await supabase.from('audit_logs').insert({
+        actor_id: profile.id,
+        action: 'session.player_add',
+        entity_table: 'sessions',
+        entity_id: session.id,
+        old_value: { extra_controllers: session.extra_controllers },
+        new_value: { extra_controllers: nextCount, started_at: startedAt },
+      });
+    });
+  }
+
+  async function handleRemovePlayer() {
+    if (!session) return;
+    const open = [...controllerEvents].reverse().find((ev) => !ev.ended_at);
+    if (!open) {
+      setError('No extra player is playing right now.');
+      return;
+    }
+    await run(async () => {
+      const endedAt = new Date().toISOString();
+      const { error: endError } = await supabase
+        .from('session_controller_events')
+        .update({ ended_at: endedAt })
+        .eq('id', open.id);
+      throwOn(endError);
+
+      const nextCount = Math.max(0, Number(session.extra_controllers) - 1);
+      const { error: countError } = await supabase
+        .from('sessions')
+        .update({ extra_controllers: nextCount })
+        .eq('id', session.id);
+      throwOn(countError);
+
+      setControllerEvents((prev) =>
+        prev.map((ev) => (ev.id === open.id ? { ...ev, ended_at: endedAt } : ev))
+      );
+      await supabase.from('audit_logs').insert({
+        actor_id: profile.id,
+        action: 'session.player_remove',
+        entity_table: 'sessions',
+        entity_id: session.id,
+        old_value: { extra_controllers: session.extra_controllers },
+        new_value: { extra_controllers: nextCount, ended_at: endedAt },
+      });
+    });
+  }
+
   async function handleCheckout() {
     if (!session || !timer) return;
 
@@ -563,15 +699,34 @@ export function SessionDrawer({
         .update({ ended_at: endIso })
         .eq('session_id', session.id)
         .is('ended_at', null);
+      // Stop the clock for every player still playing.
+      await supabase
+        .from('session_controller_events')
+        .update({ ended_at: endIso })
+        .eq('session_id', session.id)
+        .is('ended_at', null);
       const closingTimer = computeSessionTimer(
         { ...session, actual_end_at: endIso },
         new Date(endIso).getTime()
       );
+      const closingControllerSeconds =
+        controllerEvents.length > 0
+          ? computeControllerSeconds({
+              events: controllerEvents.map((ev) => ({
+                started_at: ev.started_at,
+                ended_at: ev.ended_at ?? endIso,
+              })),
+              sessionStartMs: new Date(session.started_at).getTime(),
+              effectiveEndMs: new Date(endIso).getTime(),
+              maxSeconds: closingTimer.elapsedSeconds,
+            })
+          : liveControllerSeconds;
       const closing = computeSessionBill({
         elapsedSeconds: closingTimer.elapsedSeconds,
         hourlyRate: liveRate,
         extraControllers: session.extra_controllers,
         extraControllerRate: session.extra_controller_rate_snapshot,
+        controllerSeconds: closingControllerSeconds,
         foodSubtotal,
         discountType,
         discountValue: discountValueNum,
@@ -737,9 +892,6 @@ export function SessionDrawer({
   const activeGames = (session?.game_ids ?? [])
     .map((gid) => gamesMap.get(gid))
     .filter((g): g is GameCatalogItem => Boolean(g));
-
-  const extraControllerRate = resolvePricingSettings(settings).extra_controller_hourly_rate;
-  const canBillControllers = extraControllerRate > 0;
 
   // A full phone number wins. A partly typed number (2+ digits) matches when
   // only one customer starts with those digits.
@@ -1028,6 +1180,7 @@ export function SessionDrawer({
                         extraControllers: session.extra_controllers,
                         extraControllerRate:
                           session.extra_controller_rate_snapshot,
+                        controllerSeconds: liveControllerSeconds,
                         foodSubtotal,
                       }).netPayable,
                       currencySymbol
@@ -1097,6 +1250,81 @@ export function SessionDrawer({
                     </Button>
                   )}
                 </div>
+
+                {canBillControllers && (
+                  <div className="space-y-2 border-t border-[#1e1e22] pt-4">
+                    <Label>Players</Label>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-zinc-400">
+                        {1 + activeExtraPlayers} playing
+                        <span className="text-zinc-600">
+                          {' '}
+                          · {formatCurrency(extraControllerRate, currencySymbol)}/hr per
+                          extra player
+                        </span>
+                      </span>
+                      <div className="flex gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy || activeExtraPlayers >= 4}
+                          onClick={() => handleAddPlayer()}
+                        >
+                          + Add player
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy || activeExtraPlayers === 0}
+                          onClick={() => handleRemovePlayer()}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                    {controllerEvents.length > 0 && (
+                      <ul className="space-y-1">
+                        {controllerEvents.map((ev, index) => {
+                          const start = new Date(ev.started_at).getTime();
+                          const end = ev.ended_at
+                            ? new Date(ev.ended_at).getTime()
+                            : nowMs;
+                          const dur = Math.max(0, Math.floor((end - start) / 1000));
+                          return (
+                            <li
+                              key={ev.id}
+                              className="flex items-center justify-between gap-2 text-[11px]"
+                            >
+                              <span className="flex items-center gap-2 text-zinc-300">
+                                <span
+                                  className={cn(
+                                    'h-1.5 w-1.5 rounded-full',
+                                    !ev.ended_at ? 'bg-emerald-400' : 'bg-zinc-600'
+                                  )}
+                                />
+                                Player {index + 2}
+                                {!ev.ended_at && (
+                                  <span className="text-[10px] text-emerald-300">
+                                    (playing)
+                                  </span>
+                                )}
+                              </span>
+                              <span className="font-mono tabular-nums text-zinc-500">
+                                {formatDurationClock(dur)}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    <p className="text-[10px] text-zinc-600">
+                      Each extra player is billed from the time they join until you
+                      remove them.
+                    </p>
+                  </div>
+                )}
 
                 {transferOpen && (
                   <div className="space-y-2 border border-[#1e1e22] rounded-md p-3">
@@ -1256,6 +1484,14 @@ export function SessionDrawer({
                       {formatCurrency(liveRate, currencySymbol)}/hr
                     </span>
                   </div>
+                  {previewBill && previewBill.controllerCharge > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-zinc-500">Extra players</span>
+                      <span className="font-mono tabular-nums text-zinc-300">
+                        {formatCurrency(previewBill.controllerCharge, currencySymbol)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-zinc-500">Food</span>
                     <span className="font-mono tabular-nums text-zinc-300">
