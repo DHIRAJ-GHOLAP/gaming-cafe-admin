@@ -10,10 +10,15 @@ interface FeedbackRow {
   created_at: string;
 }
 
+interface CustomerRow {
+  phone: string;
+  name: string | null;
+}
+
 export default async function CafeHomePage() {
   const admin = createAdminClient();
 
-  const [{ data: settings }, { data: feedback }, { data: sessions }, { data: stations }] =
+  const [{ data: settings }, { data: feedback }, { data: sessions }, { data: stations }, { data: customers }] =
     await Promise.all([
       admin.from('cafe_settings').select('*').eq('id', 1).single<CafeSettings>(),
       admin
@@ -23,10 +28,14 @@ export default async function CafeHomePage() {
         .returns<FeedbackRow[]>(),
       admin.from('sessions').select('id, station_id, game_ids, started_at').returns<Session[]>(),
       admin.from('stations').select('id, name').returns<Station[]>(),
+      admin.from('customers').select('phone, name').returns<CustomerRow[]>(),
     ]);
 
   const stationById = new Map((stations ?? []).map((s) => [s.id, s.name]));
   const sessionById = new Map((sessions ?? []).map((s) => [s.id, s]));
+  const customerNameByPhone = new Map(
+    (customers ?? []).map((c) => [c.phone, c.name])
+  );
 
   const feedbackRows = (feedback ?? []) as FeedbackRow[];
   const total = feedbackRows.length;
@@ -101,9 +110,13 @@ export default async function CafeHomePage() {
               const stationName = session?.station_id
                 ? stationById.get(session.station_id)
                 : null;
+              const name = f.customer_phone
+                ? customerNameByPhone.get(f.customer_phone)
+                : null;
               const phone = f.customer_phone
                 ? `•••• ${String(f.customer_phone).slice(-4)}`
                 : 'Guest';
+              const displayName = name ? name : phone;
               return (
                 <div
                   key={f.id}
@@ -115,7 +128,7 @@ export default async function CafeHomePage() {
                         {'★'.repeat(Math.max(0, Math.min(5, Number(f.rating) || 0)))}
                         {'☆'.repeat(Math.max(0, 5 - (Number(f.rating) || 0)))}
                       </span>
-                      <span className="text-[11px] text-zinc-500">{phone}</span>
+                      <span className="text-[11px] text-zinc-500">{displayName}</span>
                     </div>
                     <span className="text-[10px] text-zinc-600">
                       {new Date(f.created_at).toLocaleDateString('en-IN', {

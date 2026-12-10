@@ -19,11 +19,18 @@ async function FeedbackContent() {
     .single<Profile>();
   if (!canAccessRoute(profile, '/feedback')) redirect(homeRouteFor(profile));
 
-  const { data: feedback } = await supabase
-    .from('feedback')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(200);
+  const [{ data: feedback }, { data: customers }] = await Promise.all([
+    supabase
+      .from('feedback')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(200),
+    supabase.from('customers').select('phone, name'),
+  ]);
+
+  const nameByPhone = new Map(
+    (customers ?? []).map((c: { phone: string; name: string | null }) => [c.phone, c.name])
+  );
 
   type Fb = {
     id: string;
@@ -49,7 +56,7 @@ async function FeedbackContent() {
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-mono text-zinc-400">
-                  {f.customer_phone ?? 'Guest'}
+                  {(f.customer_phone && nameByPhone.get(f.customer_phone)) || f.customer_phone || 'Guest'}
                 </span>
                 <span className="text-[11px] text-amber-300">
                   {Array.from({ length: f.rating ?? 0 }).map((_, i) => (
