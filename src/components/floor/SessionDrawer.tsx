@@ -332,8 +332,8 @@ export function SessionDrawer({
           customer_phone: cleanPhone,
           hourly_rate_snapshot: rate,
           extra_controllers: pads,
-          extra_controller_rate_snapshot:
-            pads > 0 ? resolvePricingSettings(settings).extra_controller_hourly_rate : 0,
+          // Every player pays the same hourly rate in a multiplayer session.
+          extra_controller_rate_snapshot: pads > 0 ? rate : 0,
           game_ids: gameIds,
           status: 'active',
           created_by: profile.id,
@@ -631,7 +631,7 @@ export function SessionDrawer({
           extra_controller_rate_snapshot:
             Number(session.extra_controller_rate_snapshot) > 0
               ? session.extra_controller_rate_snapshot
-              : extraControllerRate,
+              : liveRate,
         })
         .eq('id', session.id);
       throwOn(countError);
@@ -1254,7 +1254,8 @@ export function SessionDrawer({
                           )}
                         >
                           {game.title}
-                          {Number(game.hourly_rate) > Number(station.hourly_rate) && (
+                          {playType === 'single' &&
+                            Number(game.hourly_rate) > Number(station.hourly_rate) && (
                             <span className="ml-1 text-[10px] text-zinc-600 tabular-nums">
                               {formatCurrency(Number(game.hourly_rate), currencySymbol)}/hr
                             </span>
@@ -1290,7 +1291,7 @@ export function SessionDrawer({
                     +
                   </Button>
                   <span className="text-[11px] text-zinc-500 tabular-nums">
-                    {formatCurrency(extraControllerRate, currencySymbol)}/hr each
+                    {formatCurrency(liveRate, currencySymbol)}/hr each
                   </span>
                 </div>
               </div>

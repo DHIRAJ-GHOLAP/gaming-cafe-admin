@@ -282,12 +282,16 @@ export function resolveEffectiveHourlyRate(params: {
       ? stationRate
       : toRate(configured, stationRate);
 
-  if (titleRates.length > 0) {
-    // A premium title (GTA 6, God of War) carries its own price and wins.
-    base = Math.max(base, ...titleRates);
-  } else if (rawTitleRates.length > 0) {
-    // The chosen title has no catalog price: bill it at the special game rate.
-    base = Math.max(base, pricing.special_game_hourly_rate);
+  // Multiplayer uses one rate for every player. A premium game price must not
+  // make the first player pay more than the others.
+  if (extraControllers === 0) {
+    if (titleRates.length > 0) {
+      // A premium title (GTA 6, God of War) carries its own price and wins.
+      base = Math.max(base, ...titleRates);
+    } else if (rawTitleRates.length > 0) {
+      // The chosen title has no catalog price: bill it at the special game rate.
+      base = Math.max(base, pricing.special_game_hourly_rate);
+    }
   }
 
   return base;
