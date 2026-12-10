@@ -923,6 +923,63 @@ export function SessionDrawer({
     }
   }
 
+  async function handleChangeGame(gameId: string | null) {
+    if (!session) return;
+    // Allow switching to any catalog game, even if it was not chosen at start.
+    // The new game is added to the session's game list so the receipt and
+    // history reflect it.
+    try {
+      const openEvent = gameEvents.find((e) => !e.ended_at);
+      if (openEvent) {
+        await supabase
+          .from('session_game_events')
+          .update({ ended_at: new Date().toISOString() })
+          .eq('id', openEvent.id);
+      }
+      if (gameId && !(session.game_ids ?? []).includes(gameId)) {
+        const nextGameIds = [...(session.game_ids ?? []), gameId];
+        const { error: updateError } = await supabase
+          .from('sessions')
+          .update({ game_ids: nextGameIds })
+          .eq('id', session.id);
+        throwOn(updateError);
+        session.game_ids = nextGameIds;
+        onChanged();
+      }
+      if (gameId) {
+        const title = gamesMap.get(gameId)?.title ?? null;
+        const { data } = await supabase
+          .from('session_game_events')
+          .insert({
+            session_id: session.id,
+            game_id: gameId,
+            title_snapshot: title,
+            started_at: new Date().toISOString(),
+            created_by: profile.id,
+          })
+          .select('*')
+          .single();
+        if (data) {
+          setGameEvents((prev) => [...prev, data as SessionGameEvent]);
+        }
+      }
+      setNowPlayingGameId(gameId);
+      const { data: refreshed } = await supabase
+        .from('session_game_events')
+        .select('*')
+        .eq('session_id', session.id)
+        .order('started_at', { ascending: true });
+      if (refreshed) setGameEvents(refreshed as SessionGameEvent[]);
+    } catch (err) {
+      if (isNetworkError(err)) {
+        enqueue('session.switch_game', { sessionId: session.id, gameId, profileId: profile.id });
+        setError('Action queued — will sync when online.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not change game.');
+      }
+    }
+  }
+
   const activeGames = (session?.game_ids ?? [])
     .map((gid) => gamesMap.get(gid))
     .filter((g): g is GameCatalogItem => Boolean(g));
@@ -1302,7 +1359,9 @@ export function SessionDrawer({
                           disabled={busy || activeExtraPlayers >= 4}
                           onClick={() => handleAddPlayer()}
                         >
-                          + Add player
+                          {activeExtraPlayers === 0
+                            ? 'Switch to multiplayer'
+                            : '+ Add player'}
                         </Button>
                         <Button
                           type="button"
@@ -1397,24 +1456,26 @@ export function SessionDrawer({
                   </div>
                 )}
 
-                {activeGames.length > 0 && (
+                {games.length > 0 && (
                   <div className="space-y-2 border-t border-[#1e1e22] pt-4">
-                    <Label>Game activity</Label>
+                    <Label>Game</Label>
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] text-zinc-400">Now playing</span>
                       <select
                         className="flex-1 rounded-md border border-[#2a2a30] bg-[#0e0e10] px-2 py-1 text-[11px] text-zinc-100"
                         value={nowPlayingGameId ?? ''}
                         onChange={(e) =>
-                          switchNowPlaying(e.target.value || null)
+                          handleChangeGame(e.target.value || null)
                         }
                       >
                         <option value="">— none —</option>
-                        {activeGames.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.title}
-                          </option>
-                        ))}
+                        {games
+                          .filter((g) => g.is_active)
+                          .map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.title}
+                            </option>
+                          ))}
                       </select>
                     </div>
                     {gameEvents.length > 0 && (
