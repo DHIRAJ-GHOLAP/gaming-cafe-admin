@@ -64,9 +64,10 @@ export function buildReceiptMessage(data: ReceiptData) {
     `End: ${formatTime(data.endedAt)}`,
     `Duration: ${formatDuration(data.durationSeconds)}`,
     '',
-    `Gaming (${formatCurrency(data.hourlyRate, sym)}/hr): ${formatCurrency(data.gamingCharge, sym)}`,
   ];
-  lines.push(`Base session: ${formatCurrency(data.gamingCharge, sym)}`);
+  lines.push(
+    `Base session (${formatCurrency(data.hourlyRate, sym)}/hr): ${formatCurrency(data.gamingCharge, sym)}`
+  );
   if (data.extraControllers > 0 || data.controllerCharge > 0) {
     lines.push(
       `Extra players${data.extraControllers > 0 ? ` ×${data.extraControllers}` : ''}: ${formatCurrency(
@@ -204,12 +205,8 @@ export function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => v
         <div className="mt-4 border-t border-dashed border-[#2a2a30] pt-3 text-[11px]">
           <div className="flex justify-between">
             <span className="text-zinc-400">
-              Gaming ({formatCurrency(data.hourlyRate, sym)}/hr)
+              Base session ({formatCurrency(data.hourlyRate, sym)}/hr)
             </span>
-            <span className="tabular-nums text-zinc-100">{formatCurrency(data.gamingCharge, sym)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-zinc-400">Base session</span>
             <span className="tabular-nums text-zinc-100">{formatCurrency(data.gamingCharge, sym)}</span>
           </div>
           {(data.extraControllers > 0 || data.controllerCharge > 0) && (
