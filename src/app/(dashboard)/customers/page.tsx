@@ -204,6 +204,7 @@ async function CustomersContent() {
       dues: Math.max(0, Math.round(spend - paid)),
       loyaltyTier: getLoyaltyTier(closed.length),
       loyaltyPoints: Math.floor(spend / 10),
+      freeMinutes: Number(customer.free_minutes) || 0,
       active: history.some((s) => s.status === 'active' || s.status === 'paused'),
       lastVisitAt: history[0]?.started_at ?? null,
       history: history.slice(0, 20).map((s) => ({

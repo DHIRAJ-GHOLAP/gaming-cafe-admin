@@ -115,6 +115,7 @@ export default async function SettingsPage() {
       initialWhatsAppCredentials={safeWhatsAppCredentials}
       canEditPricing={canManagePricing(profile)}
       canManageHappyHour={isAdminLevel(profile)}
+      canBackup={isOwner(profile)}
       canEditWhatsApp={canManageWhatsApp(profile)}
       canResetPasswords={canResetStaffPassword(profile)}
       canManageStaff={isOwner(profile)}

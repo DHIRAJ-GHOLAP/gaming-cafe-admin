@@ -122,11 +122,17 @@ export function SessionDrawer({
   // Checkout form
   const [discountType, setDiscountType] = useState<'flat' | 'percent'>('percent');
   const [discountValue, setDiscountValue] = useState('');
+  const [redeemedFreeMinutes, setRedeemedFreeMinutes] = useState(0);
   const [discountReason, setDiscountReason] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentSplit['mode']>('cash');
   const [amountPaidInput, setAmountPaidInput] = useState('');
 
   const timer = session ? computeSessionTimer(session, nowMs) : null;
+
+  const sessionCustomer = useMemo(() => {
+    if (!session) return customer;
+    return customers.find((c) => c.phone === session.customer_phone) ?? customer;
+  }, [session, customers, customer]);
 
   const selectedGameRates = gameIds
     .map((gid) => Number(gamesMap.get(gid)?.hourly_rate || 0))
@@ -678,6 +684,23 @@ export function SessionDrawer({
     });
   }
 
+  async function handleRedeemFreeMinutes() {
+    if (!sessionCustomer || sessionCustomer.free_minutes <= 0) return;
+    const mins = sessionCustomer.free_minutes;
+    const discount = Math.round((mins / 60) * liveRate);
+    await run(async () => {
+      const { error } = await supabase
+        .from('customers')
+        .update({ free_minutes: 0 })
+        .eq('phone', sessionCustomer.phone);
+      throwOn(error);
+      setDiscountType('flat');
+      setDiscountValue(String(discount));
+      setDiscountReason('Loyalty free minutes');
+      setRedeemedFreeMinutes(mins);
+    });
+  }
+
   async function handleCheckout() {
     if (!session || !timer) return;
 
@@ -800,6 +823,37 @@ export function SessionDrawer({
         },
       });
       throwOn(auditError);
+
+      // Award loyalty points and occasional free-minute rewards.
+      try {
+        const { count: completedCount } = await supabase
+          .from('sessions')
+          .select('id', { count: 'exact', head: true })
+          .eq('customer_phone', session.customer_phone)
+          .eq('status', 'completed');
+        const pointsEarned = Math.floor(closing.netPayable / 10);
+        const freeMinutesEarned =
+          (completedCount ?? 0) > 0 && (completedCount ?? 0) % 5 === 0 ? 60 : 0;
+        const { data: custRow } = await supabase
+          .from('customers')
+          .select('loyalty_points, free_minutes')
+          .eq('phone', session.customer_phone)
+          .maybeSingle<{ loyalty_points: number; free_minutes: number }>();
+        const newPoints = (custRow?.loyalty_points ?? 0) + pointsEarned;
+        const newFree = (custRow?.free_minutes ?? 0) + freeMinutesEarned;
+        const tier =
+          newPoints >= 2000 ? 'gold' : newPoints >= 500 ? 'silver' : 'bronze';
+        await supabase
+          .from('customers')
+          .update({
+            loyalty_points: newPoints,
+            free_minutes: newFree,
+            loyalty_tier: tier,
+          })
+          .eq('phone', session.customer_phone);
+      } catch {
+        // Loyalty update is best-effort; never fail checkout.
+      }
 
       const { data: customerRow } = await supabase
         .from('customers')
@@ -1113,6 +1167,12 @@ export function SessionDrawer({
             {lookupVisits !== null && lookupVisits > 0 && (
               <p className="text-[11px] text-emerald-300">
                 Returning customer · {tierRankLabel(lookupVisits)}
+              </p>
+            )}
+
+            {matchedCustomer && (matchedCustomer.free_minutes ?? 0) > 0 && (
+              <p className="text-[11px] text-amber-300">
+                {matchedCustomer.free_minutes} free minutes available
               </p>
             )}
 
@@ -1724,6 +1784,28 @@ export function SessionDrawer({
                   <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
                     Happy hour active · {happyHourPercent}% off applied.
                   </div>
+                )}
+
+                {sessionCustomer && sessionCustomer.free_minutes > 0 && (
+                  <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200 flex items-center justify-between gap-2">
+                    <span>
+                      {sessionCustomer.free_minutes} free minutes available
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleRedeemFreeMinutes}
+                      disabled={busy}
+                    >
+                      Redeem
+                    </Button>
+                  </div>
+                )}
+                {redeemedFreeMinutes > 0 && (
+                  <p className="text-[10px] text-emerald-300">
+                    Redeemed {redeemedFreeMinutes} free minutes.
+                  </p>
                 )}
 
                 <div className="space-y-2">

@@ -31,6 +31,7 @@ export interface CustomerRow {
   active: boolean;
   loyaltyTier: LoyaltyTier;
   loyaltyPoints: number;
+  freeMinutes: number;
   lastVisitAt: string | null;
   history: CustomerHistoryEntry[];
 }
@@ -188,7 +189,7 @@ export function CustomerDirectory({ rows, currencySymbol }: CustomerDirectoryPro
                                 ? 'border-orange-700/40 text-orange-400'
                                 : 'border-zinc-700/40 text-zinc-500'
                         )}
-                        title={`${row.visits} visits · ${row.loyaltyPoints} points`}
+                        title={`${row.visits} visits · ${row.loyaltyPoints} points · ${row.freeMinutes} free min`}
                       >
                         {row.loyaltyTier} · {row.visits}
                       </span>

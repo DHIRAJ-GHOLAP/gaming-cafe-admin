@@ -103,6 +103,9 @@ export interface Customer {
   name: string | null;
   notes: string | null;
   public_token: string;
+  loyalty_points: number;
+  free_minutes: number;
+  loyalty_tier: string;
   created_at: string;
 }
 

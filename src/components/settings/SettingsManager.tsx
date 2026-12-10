@@ -46,6 +46,7 @@ interface SettingsManagerProps {
   initialWhatsAppCredentials: WhatsAppCredentials;
   canEditPricing: boolean;
   canManageHappyHour?: boolean;
+  canBackup?: boolean;
   canEditWhatsApp: boolean;
   canResetPasswords: boolean;
   canManageStaff: boolean;
@@ -74,6 +75,7 @@ export function SettingsManager({
   initialWhatsAppCredentials,
   canEditPricing,
   canManageHappyHour,
+  canBackup,
   canEditWhatsApp,
   canResetPasswords,
   canManageStaff,
@@ -230,6 +232,7 @@ export function SettingsManager({
           onNotice={showNotice}
           canEditPricing={canEditPricing}
           canManageHappyHour={canManageHappyHour}
+          canBackup={canBackup}
         />
       )}
 

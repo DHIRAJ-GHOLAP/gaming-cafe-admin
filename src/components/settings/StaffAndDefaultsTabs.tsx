@@ -397,6 +397,7 @@ interface CafeDefaultsTabProps {
   onNotice: (msg: string, isError?: boolean) => void;
   canEditPricing: boolean;
   canManageHappyHour?: boolean;
+  canBackup?: boolean;
 }
 
 export function CafeDefaultsTab({
@@ -405,6 +406,7 @@ export function CafeDefaultsTab({
   onNotice,
   canEditPricing,
   canManageHappyHour = false,
+  canBackup = false,
 }: CafeDefaultsTabProps) {
   const supabase = createClient();
   const [saving, setSaving] = useState(false);
@@ -416,6 +418,8 @@ export function CafeDefaultsTab({
     String(settings.happy_hour_discount_percent ?? 50)
   );
   const [hhSaving, setHhSaving] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setHhEnabled(settings.happy_hour_enabled ?? false);
@@ -505,6 +509,24 @@ export function CafeDefaultsTab({
       onNotice('Network error while saving happy hour.', true);
     } finally {
       setHhSaving(false);
+    }
+  }
+
+  async function handleBackup() {
+    setBackupBusy(true);
+    setBackupMsg(null);
+    try {
+      const res = await fetch('/api/backup', { method: 'POST' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setBackupMsg(json?.error || 'Backup failed.');
+      } else {
+        setBackupMsg(`Backup saved: ${json.filename}`);
+      }
+    } catch {
+      setBackupMsg('Network error during backup.');
+    } finally {
+      setBackupBusy(false);
     }
   }
 
@@ -689,6 +711,24 @@ export function CafeDefaultsTab({
               >
                 {hhSaving ? 'Saving...' : 'Save Happy Hour'}
               </Button>
+            </div>
+          )}
+
+          {canBackup && (
+            <div className="mt-4 p-4 border rounded border-zinc-800 bg-[#070709] space-y-3">
+              <h3 className="text-sm font-medium tracking-wider text-zinc-300">
+                Data Backup
+              </h3>
+              <p className="text-xs text-zinc-500">
+                Export all data to a private storage bucket. You can also call
+                /api/backup with a token for automation.
+              </p>
+              <Button type="button" size="sm" disabled={backupBusy} onClick={handleBackup}>
+                {backupBusy ? 'Backing up...' : 'Run Backup Now'}
+              </Button>
+              {backupMsg && (
+                <p className="text-[11px] text-zinc-400">{backupMsg}</p>
+              )}
             </div>
           )}
 
