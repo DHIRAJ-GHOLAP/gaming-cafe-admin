@@ -904,7 +904,11 @@ export function SessionDrawer({
         hourlyRate: liveRate,
         gamingCharge: closing.gamingCharge,
         controllerCharge: closing.controllerCharge,
-        extraControllers: session.extra_controllers,
+        // Count every player who joined, even if they were later removed.
+        extraControllers:
+          controllerEvents.length > 0
+            ? controllerEvents.length
+            : session.extra_controllers,
         extraControllerRate: session.extra_controller_rate_snapshot,
         foodItems: visibleFoodOrders.map((o) => ({
           name: o.item_name_snapshot,

@@ -148,7 +148,9 @@ async function CustomersContent() {
       hourlyRate,
       gamingCharge: bill.gamingCharge,
       controllerCharge: bill.controllerCharge,
-      extraControllers: session.extra_controllers,
+      // Count every player who joined, even if they were later removed.
+      extraControllers:
+        players.length > 0 ? players.length : session.extra_controllers,
       extraControllerRate: Number(session.extra_controller_rate_snapshot) || 0,
       foodItems: (foodBySession.get(session.id) ?? []).map((order) => ({
         name: order.item_name_snapshot,
