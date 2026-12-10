@@ -53,7 +53,7 @@ function formatDuration(sec: number) {
   return `${h}h ${m}m`;
 }
 
-function buildReceiptMessage(data: ReceiptData) {
+export function buildReceiptMessage(data: ReceiptData) {
   const sym = data.currencySymbol;
   const lines = [
     `*${data.cafeName}* — Receipt`,

@@ -18,7 +18,8 @@ import {
   isNetworkError,
 } from '@/lib/offline-queue';
 import { Button } from '@/components/ui/button';
-import { Receipt, type ReceiptData } from '@/components/floor/Receipt';
+import { type ReceiptData, buildReceiptMessage } from '@/components/floor/Receipt';
+import { buildWhatsAppLink } from '@/lib/whatsapp';
 import { Input, Label, Select } from '@/components/ui/input';
 import type {
   CafeSettings,
@@ -95,7 +96,6 @@ export function SessionDrawer({
   const [transferTarget, setTransferTarget] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<ReceiptData | null>(null);
 
   // Start-session form
   const [phone, setPhone] = useState(customer?.phone ?? '');
@@ -828,7 +828,31 @@ export function SessionDrawer({
         gstRate: gstRate ?? 0,
         historyUrl,
       };
-      setReceipt(receiptData);
+      const message = buildReceiptMessage({
+        ...receiptData,
+        historyUrl: receiptData.historyUrl?.startsWith('/')
+          ? `${window.location.origin}${receiptData.historyUrl}`
+          : receiptData.historyUrl,
+      });
+      const link = buildWhatsAppLink(receiptData.customerPhone, message);
+      try {
+        const res = await fetch('/api/whatsapp/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone: receiptData.customerPhone, message }),
+        });
+        const result = (await res.json().catch(() => ({}))) as {
+          sent?: boolean;
+          fallback?: boolean;
+          error?: string;
+        };
+        if (!result.sent) {
+          window.open(link, '_blank', 'noopener,noreferrer');
+        }
+      } catch {
+        window.open(link, '_blank', 'noopener,noreferrer');
+      }
+      onClose();
     }, {
       kind: 'session.checkout',
       payload: {
@@ -935,9 +959,6 @@ export function SessionDrawer({
 
   return (
     <>
-      {receipt && (
-        <Receipt data={receipt} onClose={() => { setReceipt(null); onClose(); }} />
-      )}
       <div className="fixed inset-0 z-50 flex justify-end">
       <div className="fixed inset-0 bg-black/70" onClick={onClose} />
       <div className="relative z-10 w-full max-w-md bg-[#0b0b0d] border-l border-[#1e1e22] h-full flex flex-col p-6 overflow-y-auto">

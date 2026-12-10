@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { formatCurrency } from '@/lib/utils';
 import type { ReceiptData } from '@/components/floor/Receipt';
 
@@ -86,6 +87,14 @@ export default function CustomerHistory({
           <p className="mt-1 text-[11px] text-zinc-400">
             Your play history · {receipts.length} visit{receipts.length === 1 ? '' : 's'}
           </p>
+          <div className="mt-3">
+            <Link
+              href="/cafe"
+              className="inline-flex items-center rounded-md border border-[#2a2a30] px-3 py-1.5 text-[11px] text-zinc-300 hover:bg-[#101013]"
+            >
+              Visit Multiverse Cafe homepage →
+            </Link>
+          </div>
         </div>
 
         {receipts.length === 0 && (
