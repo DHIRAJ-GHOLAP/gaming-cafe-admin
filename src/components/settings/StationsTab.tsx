@@ -22,6 +22,7 @@ import type { FloorZone, Station, StationCategory } from '@/types/database';
 interface StationsTabProps {
   stations: Station[];
   currencySymbol: string;
+  canEditPricing: boolean;
   onChange: (next: Station[]) => void;
   onNotice: (msg: string, isError?: boolean) => void;
 }
@@ -43,6 +44,7 @@ const ZONE_LABELS: Record<FloorZone, string> = {
 export function StationsTab({
   stations,
   currencySymbol,
+  canEditPricing,
   onChange,
   onNotice,
 }: StationsTabProps) {
@@ -67,6 +69,10 @@ export function StationsTab({
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (!canEditPricing) {
+      onNotice('Only the owner can add a station because a rate is required.', true);
+      return;
+    }
     setCreating(true);
     const slotNum = Number(newForm.slot_number);
     const { data, error } = await supabase
@@ -113,8 +119,12 @@ export function StationsTab({
         category: station.category,
         floor_zone: station.floor_zone,
         grid_order: station.grid_order,
-        hourly_rate: Number(station.hourly_rate) || 0,
-        extra_controller_rate: Number(station.extra_controller_rate) || 0,
+        ...(canEditPricing
+          ? {
+              hourly_rate: Number(station.hourly_rate) || 0,
+              extra_controller_rate: Number(station.extra_controller_rate) || 0,
+            }
+          : {}),
         is_active: station.is_active,
         is_maintenance: station.is_maintenance,
       })
@@ -196,6 +206,12 @@ export function StationsTab({
           </CardTitle>
         </CardHeader>
         <CardContent>
+          {!canEditPricing && (
+            <p className="mb-3 text-xs text-amber-300/80">
+              Only the owner can set station rates. You can still edit names,
+              categories and status.
+            </p>
+          )}
           <form
             onSubmit={handleCreate}
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end"
@@ -265,6 +281,7 @@ export function StationsTab({
                 type="number"
                 min={0}
                 required
+                disabled={!canEditPricing}
                 value={newForm.hourly_rate}
                 onChange={(e) =>
                   setNewForm((f) => ({ ...f, hourly_rate: e.target.value }))
@@ -277,6 +294,7 @@ export function StationsTab({
                 <Input
                   type="number"
                   min={0}
+                  disabled={!canEditPricing}
                   value={newForm.extra_controller_rate}
                   onChange={(e) =>
                     setNewForm((f) => ({
@@ -286,8 +304,12 @@ export function StationsTab({
                   }
                 />
               </div>
-              <Button type="submit" disabled={creating} className="shrink-0">
-                {creating ? 'Adding...' : 'Add'}
+              <Button
+                type="submit"
+                disabled={creating || !canEditPricing}
+                className="shrink-0"
+              >
+                {creating ? 'Adding...' : canEditPricing ? 'Add' : 'Owner only'}
               </Button>
             </div>
           </form>
@@ -410,6 +432,7 @@ export function StationsTab({
                   <Input
                     type="number"
                     min={0}
+                    disabled={!canEditPricing}
                     className="tabular-nums"
                     value={station.hourly_rate}
                     onChange={(e) =>

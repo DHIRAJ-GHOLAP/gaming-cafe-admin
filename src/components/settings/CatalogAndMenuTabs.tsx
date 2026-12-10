@@ -12,6 +12,7 @@ import type { GameCatalogItem, MenuItem } from '@/types/database';
 interface GamesTabProps {
   games: GameCatalogItem[];
   currencySymbol: string;
+  canEditPricing: boolean;
   onChange: (next: GameCatalogItem[]) => void;
   onNotice: (msg: string, isError?: boolean) => void;
 }
@@ -19,6 +20,7 @@ interface GamesTabProps {
 export function GamesTab({
   games,
   currencySymbol,
+  canEditPricing,
   onChange,
   onNotice,
 }: GamesTabProps) {
@@ -30,6 +32,10 @@ export function GamesTab({
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
+    if (!canEditPricing) {
+      onNotice('Only the owner can add a game because a rate is required.', true);
+      return;
+    }
     setCreating(true);
     const { data, error } = await supabase
       .from('games_catalog')
@@ -60,7 +66,9 @@ export function GamesTab({
       .update({
         title: game.title.trim(),
         platform: game.platform.trim(),
-        hourly_rate: Number(game.hourly_rate) || 0,
+        ...(canEditPricing
+          ? { hourly_rate: Number(game.hourly_rate) || 0 }
+          : {}),
         is_active: game.is_active,
       })
       .eq('id', game.id)
@@ -95,6 +103,12 @@ export function GamesTab({
           </CardTitle>
         </CardHeader>
         <CardContent>
+          {!canEditPricing && (
+            <p className="mb-3 text-xs text-amber-300/80">
+              Only the owner can set game rates. You can still edit titles,
+              platforms and visibility.
+            </p>
+          )}
           <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
             <div className="sm:col-span-2 space-y-1">
               <Label>Game Title</Label>
@@ -120,12 +134,13 @@ export function GamesTab({
                 type="number"
                 min={0}
                 required
+                disabled={!canEditPricing}
                 value={rate}
                 onChange={(e) => setRate(e.target.value)}
               />
             </div>
-            <Button type="submit" disabled={creating}>
-              {creating ? 'Adding...' : 'Add Game'}
+            <Button type="submit" disabled={creating || !canEditPricing}>
+              {creating ? 'Adding...' : canEditPricing ? 'Add Game' : 'Owner only'}
             </Button>
           </form>
         </CardContent>
@@ -176,6 +191,7 @@ export function GamesTab({
                   className="w-20"
                   type="number"
                   min={0}
+                  disabled={!canEditPricing}
                   value={game.hourly_rate}
                   onChange={(e) =>
                     onChange(

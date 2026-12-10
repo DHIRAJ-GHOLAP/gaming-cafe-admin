@@ -191,6 +191,7 @@ export function SettingsManager({
         <StationsTab
           stations={stations}
           currencySymbol={settings.currency_symbol}
+          canEditPricing={canEditPricing}
           onChange={setStations}
           onNotice={showNotice}
         />
@@ -200,6 +201,7 @@ export function SettingsManager({
         <GamesTab
           games={games}
           currencySymbol={settings.currency_symbol}
+          canEditPricing={canEditPricing}
           onChange={setGames}
           onNotice={showNotice}
         />
