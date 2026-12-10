@@ -43,6 +43,11 @@ export interface CafeSettings {
   whatsapp_cloud_enabled: boolean;
   gst_number: string | null;
   gst_rate: number;
+  // Happy hour configuration (owner/admin-tweakable).
+  happy_hour_enabled?: boolean;
+  happy_hour_start?: string | null;
+  happy_hour_end?: string | null;
+  happy_hour_discount_percent?: number;
   // Pricing configuration (admin-tweakable hourly rates)
   single_player_hourly_rate?: number;
   multiplayer_hourly_rate?: number;

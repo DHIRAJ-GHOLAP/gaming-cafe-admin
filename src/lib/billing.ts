@@ -1,5 +1,6 @@
 import type {
   Booking,
+  CafeSettings,
   DiscountType,
   FloorStationVisualStatus,
   Session,
@@ -182,6 +183,39 @@ function toRate(value: unknown, fallback: number): number {
 }
 
 /** Merge saved settings with defaults. Invalid values fall back; 0 stays 0 (free). */
+/** Whether happy hour is currently active given settings and a reference time. */
+export function isHappyHourActive(
+  settings?: Partial<CafeSettings> | null,
+  now: Date = new Date()
+): boolean {
+  if (!settings?.happy_hour_enabled) return false;
+  const start = settings.happy_hour_start;
+  const end = settings.happy_hour_end;
+  if (!start || !end) return false;
+  const toMinutes = (t: string) => {
+    const [h, m] = t.split(':').map((x) => Number(x));
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+    return h * 60 + m;
+  };
+  const s = toMinutes(start);
+  const e = toMinutes(end);
+  if (s === null || e === null) return false;
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  if (s <= e) {
+    return nowMin >= s && nowMin < e;
+  }
+  // Crosses midnight.
+  return nowMin >= s || nowMin < e;
+}
+
+/** Discount percent configured for happy hour, default 50. */
+export function happyHourDiscountPercent(
+  settings?: Partial<CafeSettings> | null
+): number {
+  const n = Number(settings?.happy_hour_discount_percent);
+  return Number.isFinite(n) && n >= 0 ? n : 50;
+}
+
 export function resolvePricingSettings(
   settings?: Partial<PricingSettings> | null
 ): PricingSettings {

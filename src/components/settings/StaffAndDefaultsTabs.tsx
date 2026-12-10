@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Save, UserPlus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -396,6 +396,7 @@ interface CafeDefaultsTabProps {
   onChange: (next: CafeSettings) => void;
   onNotice: (msg: string, isError?: boolean) => void;
   canEditPricing: boolean;
+  canManageHappyHour?: boolean;
 }
 
 export function CafeDefaultsTab({
@@ -403,9 +404,30 @@ export function CafeDefaultsTab({
   onChange,
   onNotice,
   canEditPricing,
+  canManageHappyHour = false,
 }: CafeDefaultsTabProps) {
   const supabase = createClient();
   const [saving, setSaving] = useState(false);
+
+  const [hhEnabled, setHhEnabled] = useState<boolean>(settings.happy_hour_enabled ?? false);
+  const [hhStart, setHhStart] = useState<string>(settings.happy_hour_start ?? '14:00');
+  const [hhEnd, setHhEnd] = useState<string>(settings.happy_hour_end ?? '17:00');
+  const [hhPercent, setHhPercent] = useState<string>(
+    String(settings.happy_hour_discount_percent ?? 50)
+  );
+  const [hhSaving, setHhSaving] = useState(false);
+
+  useEffect(() => {
+    setHhEnabled(settings.happy_hour_enabled ?? false);
+    setHhStart(settings.happy_hour_start ?? '14:00');
+    setHhEnd(settings.happy_hour_end ?? '17:00');
+    setHhPercent(String(settings.happy_hour_discount_percent ?? 50));
+  }, [
+    settings.happy_hour_enabled,
+    settings.happy_hour_start,
+    settings.happy_hour_end,
+    settings.happy_hour_discount_percent,
+  ]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -449,6 +471,41 @@ export function CafeDefaultsTab({
 
     onChange(data);
     onNotice('Cafe & WhatsApp defaults saved.');
+  }
+
+  async function handleSaveHappyHour() {
+    setHhSaving(true);
+    try {
+      const res = await fetch('/api/happy-hour', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          happy_hour_enabled: hhEnabled,
+          happy_hour_start: hhStart,
+          happy_hour_end: hhEnd,
+          happy_hour_discount_percent: Number(hhPercent) || 0,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        onNotice(json?.error || 'Could not save happy hour.', true);
+        setHhSaving(false);
+        return;
+      }
+      onChange({
+        ...settings,
+        happy_hour_enabled: json.happy_hour_enabled ?? hhEnabled,
+        happy_hour_start: json.happy_hour_start ?? hhStart,
+        happy_hour_end: json.happy_hour_end ?? hhEnd,
+        happy_hour_discount_percent:
+          json.happy_hour_discount_percent ?? (Number(hhPercent) || 0),
+      });
+      onNotice('Happy hour settings saved.');
+    } catch {
+      onNotice('Network error while saving happy hour.', true);
+    } finally {
+      setHhSaving(false);
+    }
   }
 
   return (
@@ -569,6 +626,71 @@ export function CafeDefaultsTab({
               />
             </div>
           </div>
+
+          {canManageHappyHour && (
+            <div className="mt-4 p-4 border rounded border-zinc-800 bg-[#070709] space-y-3">
+              <h3 className="text-sm font-medium tracking-wider text-zinc-300">
+                Happy Hour
+              </h3>
+              <p className="text-xs text-zinc-500">
+                When enabled and the current time is inside the window, the happy
+                hour discount is applied automatically at checkout.
+              </p>
+              <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-[#09090B] p-3">
+                <div>
+                  <p className="text-sm font-medium text-zinc-200">Happy hour mode</p>
+                  <p className="text-xs text-zinc-500">
+                    {hhEnabled ? 'On' : 'Off'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHhEnabled((v) => !v)}
+                  className="cursor-pointer"
+                >
+                  <Badge variant={hhEnabled ? 'emerald' : 'default'}>
+                    {hhEnabled ? 'Enabled' : 'Disabled'}
+                  </Badge>
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label>Start time</Label>
+                  <Input
+                    type="time"
+                    value={hhStart}
+                    onChange={(e) => setHhStart(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>End time</Label>
+                  <Input
+                    type="time"
+                    value={hhEnd}
+                    onChange={(e) => setHhEnd(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Discount %</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={hhPercent}
+                    onChange={(e) => setHhPercent(e.target.value)}
+                  />
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={hhSaving}
+                onClick={handleSaveHappyHour}
+              >
+                {hhSaving ? 'Saving...' : 'Save Happy Hour'}
+              </Button>
+            </div>
+          )}
 
           {canEditPricing && (
           <div className="mt-4 p-4 border rounded border-zinc-800 bg-[#070709]">

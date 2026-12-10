@@ -7,6 +7,8 @@ import {
   computeControllerSeconds,
   computeSessionBill,
   computeSessionTimer,
+  happyHourDiscountPercent,
+  isHappyHourActive,
   resolveEffectiveHourlyRate,
   resolvePricingSettings,
 } from '@/lib/billing';
@@ -197,8 +199,20 @@ export function SessionDrawer({
 
   const discountValueNum = Math.max(0, Number(discountValue) || 0);
 
+  const happyHourActive = isHappyHourActive(settings);
+  const happyHourPercent = happyHourDiscountPercent(settings);
+
   const extraControllerRate = resolvePricingSettings(settings).extra_controller_hourly_rate;
   const canBillControllers = extraControllerRate > 0;
+
+  useEffect(() => {
+    if (view !== 'checkout') return;
+    if (!happyHourActive) return;
+    if (discountValue.trim() !== '') return;
+    setDiscountType('percent');
+    setDiscountValue(String(happyHourPercent));
+    setDiscountReason((prev) => (prev.trim() === '' ? 'Happy Hour' : prev));
+  }, [view, happyHourActive, happyHourPercent, discountValue]);
 
   const activeExtraPlayers =
     controllerEvents.length > 0
@@ -668,15 +682,21 @@ export function SessionDrawer({
     if (!session || !timer) return;
 
     const netPayable = previewBill?.netPayable ?? 0;
-    const discountCheck = validateDiscountForStaff({
-      profile,
-      discountType,
-      discountValue: discountValueNum,
-      grossTotal: previewBill?.grossTotal ?? 0,
-    });
-    if (!discountCheck.allowed) {
-      setError(discountCheck.error ?? 'Discount not allowed.');
-      return;
+    const isHappyHourDiscount =
+      happyHourActive &&
+      discountType === 'percent' &&
+      discountValueNum === happyHourPercent;
+    if (!isHappyHourDiscount) {
+      const discountCheck = validateDiscountForStaff({
+        profile,
+        discountType,
+        discountValue: discountValueNum,
+        grossTotal: previewBill?.grossTotal ?? 0,
+      });
+      if (!discountCheck.allowed) {
+        setError(discountCheck.error ?? 'Discount not allowed.');
+        return;
+      }
     }
 
     const paidNow =
@@ -1699,6 +1719,12 @@ export function SessionDrawer({
                     </span>
                   </div>
                 </div>
+
+                {happyHourActive && (
+                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                    Happy hour active · {happyHourPercent}% off applied.
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <Label>Discount</Label>

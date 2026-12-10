@@ -6,6 +6,7 @@ import {
   canManageWhatsApp,
   canResetStaffPassword,
   homeRouteFor,
+  isAdminLevel,
   isOwner,
 } from '@/lib/permissions';
 import { SettingsManager } from '@/components/settings/SettingsManager';
@@ -87,6 +88,10 @@ export default async function SettingsPage() {
     whatsapp_cloud_enabled: false,
     gst_number: null,
     gst_rate: 0,
+    happy_hour_enabled: false,
+    happy_hour_start: '14:00',
+    happy_hour_end: '17:00',
+    happy_hour_discount_percent: 50,
     updated_at: new Date(0).toISOString(),
   };
 
@@ -109,6 +114,7 @@ export default async function SettingsPage() {
       initialProfiles={profiles ?? []}
       initialWhatsAppCredentials={safeWhatsAppCredentials}
       canEditPricing={canManagePricing(profile)}
+      canManageHappyHour={isAdminLevel(profile)}
       canEditWhatsApp={canManageWhatsApp(profile)}
       canResetPasswords={canResetStaffPassword(profile)}
       canManageStaff={isOwner(profile)}

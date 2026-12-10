@@ -45,6 +45,7 @@ interface SettingsManagerProps {
   initialProfiles: Profile[];
   initialWhatsAppCredentials: WhatsAppCredentials;
   canEditPricing: boolean;
+  canManageHappyHour?: boolean;
   canEditWhatsApp: boolean;
   canResetPasswords: boolean;
   canManageStaff: boolean;
@@ -72,6 +73,7 @@ export function SettingsManager({
   initialProfiles,
   initialWhatsAppCredentials,
   canEditPricing,
+  canManageHappyHour,
   canEditWhatsApp,
   canResetPasswords,
   canManageStaff,
@@ -227,6 +229,7 @@ export function SettingsManager({
           onChange={setSettings}
           onNotice={showNotice}
           canEditPricing={canEditPricing}
+          canManageHappyHour={canManageHappyHour}
         />
       )}
 
