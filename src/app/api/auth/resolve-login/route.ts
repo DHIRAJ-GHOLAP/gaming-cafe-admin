@@ -39,12 +39,26 @@ export async function POST(request: Request) {
         .ilike('full_name', username)
         .maybeSingle<{ id: string }>();
 
-      if (!byName) {
+      let resolvedId: string | null = byName?.id ?? null;
+
+      if (!resolvedId) {
+        // Try first-token match (e.g. "vidhi" for "Vidhi Sharma"), only if unique.
+        const { data: candidates } = await admin
+          .from('profiles')
+          .select('id, full_name')
+          .returns<{ id: string; full_name: string }[]>();
+        const matches = (candidates ?? []).filter(
+          (c) => c.full_name.trim().toLowerCase().split(/\s+/)[0] === username
+        );
+        if (matches.length === 1) resolvedId = matches[0].id;
+      }
+
+      if (!resolvedId) {
         return NextResponse.json({ error: 'Unknown username' }, { status: 404 });
       }
 
       const { data: user, error: userErr } = await admin.auth.admin.getUserById(
-        byName.id
+        resolvedId
       );
       if (userErr || !user?.user?.email) {
         return NextResponse.json({ error: 'Could not resolve account' }, { status: 404 });

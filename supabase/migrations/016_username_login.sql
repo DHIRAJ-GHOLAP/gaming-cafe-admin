@@ -8,9 +8,15 @@
 
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS username TEXT;
 
--- Backfill existing rows from the auth user's email local part.
+-- Backfill existing rows. Prefer the email local part; if the profile's full_name is a
+-- single token (no spaces), use that lowercased so first-name logins work.
 UPDATE profiles p
-SET username = lower(split_part(u.email, '@', 1))
+SET username = CASE
+  WHEN p.full_name IS NOT NULL AND btrim(p.full_name) <> ''
+       AND position(' ' in btrim(p.full_name)) = 0
+  THEN lower(btrim(p.full_name))
+  ELSE lower(split_part(u.email, '@', 1))
+END
 FROM auth.users u
 WHERE p.id = u.id
   AND (p.username IS NULL OR btrim(p.username) = '');
