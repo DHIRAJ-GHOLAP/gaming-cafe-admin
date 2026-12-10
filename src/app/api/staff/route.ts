@@ -9,6 +9,7 @@ const createStaffSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6, 'Password must be at least 6 characters'),
   full_name: z.string().min(2),
+  username: z.string().trim().min(2).max(40).optional(),
   role: z
     .enum(['owner', 'admin', 'sub_admin', 'manager', 'staff', 'kitchen'])
     .default('staff'),
@@ -97,12 +98,16 @@ export async function POST(request: Request) {
       );
     }
 
+    const username =
+      (parsed.data.username && parsed.data.username.trim()) ||
+      parsed.data.email.split('@')[0].toLowerCase();
+
     const admin = createAdminClient();
     const { data: created, error: createErr } = await admin.auth.admin.createUser({
       email: parsed.data.email,
       password: parsed.data.password,
       email_confirm: true,
-      user_metadata: { full_name: parsed.data.full_name },
+      user_metadata: { full_name: parsed.data.full_name, username },
     });
 
     if (createErr || !created.user) {
@@ -118,6 +123,7 @@ export async function POST(request: Request) {
         {
           id: created.user.id,
           full_name: parsed.data.full_name,
+          username,
           role: parsed.data.role,
           max_discount_percent: parsed.data.max_discount_percent,
           can_apply_discount: parsed.data.can_apply_discount,

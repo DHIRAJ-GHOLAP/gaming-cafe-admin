@@ -24,6 +24,7 @@ export interface PaymentSplit {
 export interface Profile {
   id: string;
   full_name: string;
+  username: string | null;
   role: StaffRole;
   max_discount_percent: number;
   can_apply_discount: boolean;

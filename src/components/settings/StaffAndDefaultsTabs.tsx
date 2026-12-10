@@ -35,6 +35,7 @@ export function StaffTab({
   const supabase = createClient();
   const [form, setForm] = useState({
     full_name: '',
+    username: '',
     email: '',
     password: '',
     role: 'sub_admin' as StaffRole,
@@ -55,6 +56,7 @@ export function StaffTab({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           full_name: form.full_name.trim(),
+          username: form.username.trim() || undefined,
           email: form.email.trim(),
           password: form.password,
           role: form.role,
@@ -72,6 +74,7 @@ export function StaffTab({
       onChange([...profiles, json.profile]);
       setForm({
         full_name: '',
+        username: '',
         email: '',
         password: '',
         role: 'sub_admin',
@@ -91,6 +94,7 @@ export function StaffTab({
       .from('profiles')
       .update({
         full_name: profile.full_name.trim(),
+        username: profile.username ? profile.username.trim().toLowerCase() : null,
         role: profile.role,
         max_discount_percent: Number(profile.max_discount_percent) || 0,
         can_apply_discount: profile.can_apply_discount,
@@ -155,6 +159,14 @@ export function StaffTab({
                 placeholder="Counter Staff"
                 value={form.full_name}
                 onChange={(e) => setForm((f) => ({ ...f, full_name: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Username (login)</Label>
+              <Input
+                placeholder="counter-staff"
+                value={form.username}
+                onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
               />
             </div>
             <div className="space-y-1">
@@ -227,6 +239,21 @@ export function StaffTab({
                       onChange(
                         profiles.map((item) =>
                           item.id === p.id ? { ...item, full_name: e.target.value } : item
+                        )
+                      )
+                    }
+                  />
+                </div>
+                <div className="md:col-span-2 space-y-1">
+                  <Label>Username</Label>
+                  <Input
+                    value={p.username ?? ''}
+                    onChange={(e) =>
+                      onChange(
+                        profiles.map((item) =>
+                          item.id === p.id
+                            ? { ...item, username: e.target.value }
+                            : item
                         )
                       )
                     }

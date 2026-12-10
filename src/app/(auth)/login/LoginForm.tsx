@@ -30,8 +30,27 @@ export function LoginForm({ denied }: { denied: boolean }) {
     setLoading(true);
     try {
       const supabase = createClient();
+      const identifier = email.trim();
+      let loginEmail = identifier;
+
+      if (!identifier.includes('@')) {
+        // Resolve username -> email via server.
+        const res = await fetch('/api/auth/resolve-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier }),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.email) {
+          setError(json?.error || 'Unknown username');
+          setLoading(false);
+          return;
+        }
+        loginEmail = json.email;
+      }
+
       const { error: authError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
+        email: loginEmail,
         password,
       });
 
@@ -99,18 +118,18 @@ export function LoginForm({ denied }: { denied: boolean }) {
           <CardContent className="pt-5">
             <form onSubmit={handleLogin} className="space-y-4">
               <div className="space-y-1.5">
-                <Label htmlFor="email">Email Address</Label>
+                <Label htmlFor="email">Email or Username</Label>
                 <div className="relative">
                   <Mail className="h-4 w-4 text-zinc-500 absolute left-3 top-2.5" />
                   <Input
                     id="email"
-                    type="email"
+                    type="text"
                     required
-                    placeholder="owner@gamingcafe.in"
+                    placeholder="owner@gamingcafe.in or vidhi"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="pl-9"
-                    autoComplete="email"
+                    autoComplete="username"
                   />
                 </div>
               </div>
