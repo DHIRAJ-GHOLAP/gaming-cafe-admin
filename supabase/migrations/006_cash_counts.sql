@@ -14,8 +14,9 @@ CREATE TABLE IF NOT EXISTS cash_counts (
 
 ALTER TABLE cash_counts ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "cash_counts_owner_all" ON cash_counts;
+
 CREATE POLICY "cash_counts_owner_all"
   ON cash_counts FOR ALL
   USING (public.is_owner())
   WITH CHECK (public.is_owner());
-```<|end|><|start|>write_file to=assistant<|channel|>analysis<|message|>{"file":"/home/flash/gaming-cafe-admin/supabase/migrations/006_cash_counts.sql","message":"Created file successfully."}

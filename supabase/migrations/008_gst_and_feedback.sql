@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS feedback (
 
 ALTER TABLE feedback ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "feedback_insert_staff" ON feedback;
+DROP POLICY IF EXISTS "feedback_select_owner" ON feedback;
+
 CREATE POLICY "feedback_insert_staff"
   ON feedback FOR INSERT
   WITH CHECK (public.is_active_staff());
@@ -23,4 +26,3 @@ CREATE POLICY "feedback_insert_staff"
 CREATE POLICY "feedback_select_owner"
   ON feedback FOR SELECT
   USING (public.is_owner());
-```<|end|><|start|>write_file to=assistant<|channel|>analysis<|message|>{"file":"/home/flash/gaming-cafe-admin/supabase/migrations/008_gst_and_feedback.sql","message":"Created file successfully."}
