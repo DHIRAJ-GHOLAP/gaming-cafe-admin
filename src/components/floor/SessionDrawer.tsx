@@ -624,14 +624,26 @@ export function SessionDrawer({
       throwOn(insertError);
 
       const nextCount = Number(session.extra_controllers) + 1;
+      const firstExtraPlayer = Number(session.extra_controllers) === 0;
+      // On the first extra player, switch the whole session to the multiplayer
+      // rate so every player pays the same amount. Later players keep it.
+      const multiplayerRate = firstExtraPlayer
+        ? resolveEffectiveHourlyRate({
+            stationRate: station.hourly_rate,
+            titleRates: [],
+            extraControllers: 1,
+            stationCategory: station.category,
+            settings,
+          })
+        : Number(session.hourly_rate_snapshot) || liveRate;
       const { error: countError } = await supabase
         .from('sessions')
         .update({
           extra_controllers: nextCount,
-          extra_controller_rate_snapshot:
-            Number(session.extra_controller_rate_snapshot) > 0
-              ? session.extra_controller_rate_snapshot
-              : liveRate,
+          extra_controller_rate_snapshot: multiplayerRate,
+          ...(firstExtraPlayer
+            ? { hourly_rate_snapshot: multiplayerRate }
+            : {}),
         })
         .eq('id', session.id);
       throwOn(countError);
@@ -642,8 +654,19 @@ export function SessionDrawer({
         action: 'session.player_add',
         entity_table: 'sessions',
         entity_id: session.id,
-        old_value: { extra_controllers: session.extra_controllers },
-        new_value: { extra_controllers: nextCount, started_at: startedAt },
+        old_value: {
+          extra_controllers: session.extra_controllers,
+          hourly_rate_snapshot: session.hourly_rate_snapshot,
+          extra_controller_rate_snapshot: session.extra_controller_rate_snapshot,
+        },
+        new_value: {
+          extra_controllers: nextCount,
+          hourly_rate_snapshot: firstExtraPlayer
+            ? multiplayerRate
+            : session.hourly_rate_snapshot,
+          extra_controller_rate_snapshot: multiplayerRate,
+          started_at: startedAt,
+        },
       });
     });
   }
