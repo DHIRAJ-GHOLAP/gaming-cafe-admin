@@ -96,6 +96,10 @@ async function CustomersContent() {
 
   const currencySymbol = settings?.currency_symbol ?? '₹';
 
+  const customerTokenByPhone = new Map(
+    (customers ?? []).map((c) => [c.phone, c.public_token])
+  );
+
   // Rebuild the receipt of a closed session from the saved rows, so staff can
   // open it again later from the customer page.
   function buildReceipt(session: Session, customerName: string | null): ReceiptData {
@@ -164,6 +168,9 @@ async function CustomersContent() {
       currencySymbol,
       gstNumber: settings?.gst_number ?? null,
       gstRate: Number(settings?.gst_rate) || 0,
+      historyUrl: customerTokenByPhone.get(session.customer_phone)
+        ? `/r/${customerTokenByPhone.get(session.customer_phone)}`
+        : null,
     };
   }
 

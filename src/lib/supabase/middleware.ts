@@ -47,9 +47,15 @@ export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isLoginRoute = pathname.startsWith('/login');
   const isApiRoute = pathname.startsWith('/api/');
+  // Public receipt-history pages are reachable without staff login.
+  const isPublicRoute = pathname === '/r' || pathname.startsWith('/r/');
 
   // API routes run their own session + role checks.
   if (isApiRoute) {
+    return supabaseResponse;
+  }
+
+  if (isPublicRoute) {
     return supabaseResponse;
   }
 

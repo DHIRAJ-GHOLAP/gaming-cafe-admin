@@ -96,6 +96,7 @@ export interface Customer {
   phone: string;
   name: string | null;
   notes: string | null;
+  public_token: string;
   created_at: string;
 }
 

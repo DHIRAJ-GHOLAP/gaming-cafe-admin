@@ -34,6 +34,7 @@ export interface ReceiptData {
   currencySymbol: string;
   gstNumber: string | null;
   gstRate: number;
+  historyUrl?: string | null;
 }
 
 function formatTime(iso: string) {
@@ -93,6 +94,9 @@ function buildReceiptMessage(data: ReceiptData) {
   if (data.gstNumber) {
     lines.push(`GSTIN: ${data.gstNumber}`);
   }
+  if (data.historyUrl) {
+    lines.push('', `View your play history & rate us: ${data.historyUrl}`);
+  }
   lines.push('', 'Thank you, visit again!');
   return lines.join('\n');
 }
@@ -108,7 +112,11 @@ export function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => v
   const sym = data.currencySymbol;
 
   async function sendWhatsApp() {
-    const message = buildReceiptMessage(data);
+    const dataForMessage =
+      data.historyUrl && data.historyUrl.startsWith('/')
+        ? { ...data, historyUrl: `${window.location.origin}${data.historyUrl}` }
+        : data;
+    const message = buildReceiptMessage(dataForMessage);
     const link = buildWhatsAppLink(data.customerPhone, message);
     setWaState('sending');
     setWaError(null);

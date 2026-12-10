@@ -781,6 +781,15 @@ export function SessionDrawer({
       });
       throwOn(auditError);
 
+      const { data: customerRow } = await supabase
+        .from('customers')
+        .select('public_token')
+        .eq('phone', session.customer_phone)
+        .maybeSingle<{ public_token: string }>();
+      const historyUrl = customerRow?.public_token
+        ? `${window.location.origin}/r/${customerRow.public_token}`
+        : null;
+
       const gamesList = (session.game_ids ?? [])
         .map((gid) => gamesMap.get(gid)?.title)
         .filter(Boolean) as string[];
@@ -817,6 +826,7 @@ export function SessionDrawer({
         currencySymbol,
         gstNumber,
         gstRate: gstRate ?? 0,
+        historyUrl,
       };
       setReceipt(receiptData);
     }, {
