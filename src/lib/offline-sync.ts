@@ -32,6 +32,8 @@ registerProcessor('session.start', async (action: QueuedAction) => {
       game_ids: p.gameIds ?? [],
       status: 'active',
       created_by: p.profileId,
+      // A late start keeps the earlier start time, so the bill covers it.
+      ...(p.startedAt ? { started_at: p.startedAt } : {}),
       },
       { onConflict: 'id' }
     )

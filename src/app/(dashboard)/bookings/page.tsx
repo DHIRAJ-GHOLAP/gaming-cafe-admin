@@ -28,9 +28,14 @@ async function BookingsContent() {
       supabase.from('customers').select('phone, name').returns<Pick<Customer, 'phone' | 'name'>[]>(),
       supabase
         .from('cafe_settings')
-        .select('cafe_name, default_booking_reminder, whatsapp_cloud_enabled')
+        .select('cafe_name, default_booking_reminder, whatsapp_cloud_enabled, currency_symbol')
         .eq('id', 1)
-        .single<Pick<CafeSettings, 'cafe_name' | 'default_booking_reminder' | 'whatsapp_cloud_enabled'>>(),
+        .single<
+          Pick<
+            CafeSettings,
+            'cafe_name' | 'default_booking_reminder' | 'whatsapp_cloud_enabled' | 'currency_symbol'
+          >
+        >(),
     ]);
 
   const today = new Date();
@@ -51,6 +56,7 @@ async function BookingsContent() {
         'Please bring your own headphones and arrive 5 mins early.'
       }
       cafeName={settings?.cafe_name ?? 'Multiverse'}
+      currencySymbol={settings?.currency_symbol ?? '₹'}
       todayDate={todayDate}
       whatsappCloudEnabled={settings?.whatsapp_cloud_enabled ?? false}
     />

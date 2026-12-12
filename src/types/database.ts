@@ -139,6 +139,10 @@ export interface Session {
   refund_reason: string | null;
   refunded_at: string | null;
   refunded_by: string | null;
+  // Advance collected on the linked booking (migration 019).
+  advance_amount?: number;
+  advance_mode?: string | null;
+  booking_id?: string | null;
   created_at: string;
 }
 
@@ -189,6 +193,11 @@ export interface Booking {
   notes: string | null;
   status: BookingStatus;
   whatsapp_sent: boolean;
+  // Advance collected at booking time (migration 019).
+  advance_amount?: number;
+  advance_mode?: string | null;
+  advance_paid_at?: string | null;
+  session_id?: string | null;
   created_by: string | null;
   created_at: string;
 }

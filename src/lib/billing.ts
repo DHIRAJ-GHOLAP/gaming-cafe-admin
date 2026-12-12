@@ -108,6 +108,10 @@ export interface LiveBillBreakdown {
   grossTotal: number;
   discountAmount: number;
   netPayable: number;
+  /** Advance already collected on the linked booking. */
+  advanceAmount: number;
+  /** What the customer still pays at the counter. */
+  balanceDue: number;
 }
 
 /** Pure billing calculator for live & closed sessions. */
@@ -123,6 +127,8 @@ export function computeSessionBill(params: {
   foodSubtotal: number;
   discountType?: DiscountType | null;
   discountValue?: number;
+  /** Advance paid at booking time, deducted from the payable total. */
+  advancePaid?: number;
 }): LiveBillBreakdown {
   const hours = Math.max(0, params.elapsedSeconds) / 3600;
   const gamingCharge = Math.round(hours * Math.max(0, params.hourlyRate));
@@ -148,6 +154,11 @@ export function computeSessionBill(params: {
   }
 
   const netPayable = Math.max(0, grossTotal - discountAmount);
+  const advanceAmount = Math.min(
+    netPayable,
+    Math.max(0, Math.round(Number(params.advancePaid) || 0))
+  );
+  const balanceDue = Math.max(0, netPayable - advanceAmount);
 
   return {
     gamingCharge,
@@ -157,6 +168,8 @@ export function computeSessionBill(params: {
     grossTotal,
     discountAmount,
     netPayable,
+    advanceAmount,
+    balanceDue,
   };
 }
 

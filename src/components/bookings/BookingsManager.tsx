@@ -2,12 +2,12 @@
 
 import { useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { cn } from '@/lib/utils';
+import { cn, formatCurrency, parseLocalDateTime } from '@/lib/utils';
 import { buildWhatsAppLink, formatSlotDate, formatSlotTime } from '@/lib/whatsapp';
 import { matchCustomerByPhone } from '@/lib/customers';
 import { Button } from '@/components/ui/button';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
-import type { Booking, Customer, Station } from '@/types/database';
+import type { Booking, Customer, PaymentSplit, Station } from '@/types/database';
 
 const DURATIONS = [30, 60, 90, 120];
 
@@ -28,6 +28,7 @@ interface BookingsManagerProps {
   customers: Pick<Customer, 'phone' | 'name'>[];
   defaultReminder: string;
   cafeName: string;
+  currencySymbol?: string;
   todayDate: string;
   whatsappCloudEnabled?: boolean;
 }
@@ -38,6 +39,7 @@ export function BookingsManager({
   customers,
   defaultReminder,
   cafeName,
+  currencySymbol = '₹',
   todayDate,
   whatsappCloudEnabled = false,
 }: BookingsManagerProps) {
@@ -57,6 +59,13 @@ export function BookingsManager({
   const [name, setName] = useState('');
   const [reminder, setReminder] = useState(defaultReminder);
   const [notes, setNotes] = useState('');
+  const [advanceAmount, setAdvanceAmount] = useState('');
+  const [advanceMode, setAdvanceMode] = useState<PaymentSplit['mode']>('cash');
+  const [advanceEdit, setAdvanceEdit] = useState<{
+    id: string;
+    amount: string;
+    mode: PaymentSplit['mode'];
+  } | null>(null);
 
   const stationNames = useMemo(
     () => new Map(stations.map((s) => [s.id, s.name])),
@@ -126,11 +135,13 @@ export function BookingsManager({
       return;
     }
 
-    const startMs = new Date(`${date}T${time}`).getTime();
-    if (Number.isNaN(startMs)) {
+    // Safari cannot parse "YYYY-MM-DDTHH:MM", so read the parts by hand.
+    const startDate = parseLocalDateTime(date, time);
+    if (!startDate) {
       setError('That date and time could not be read.');
       return;
     }
+    const startMs = startDate.getTime();
     const endMs = startMs + duration * 60_000;
     if (startMs < Date.now() - 60_000) {
       setError('Pick a start time in the future.');
@@ -163,6 +174,7 @@ export function BookingsManager({
         );
       if (customerError) throw new Error(customerError.message);
 
+      const advance = Math.max(0, Math.round(Number(advanceAmount) || 0));
       const { data: created, error: insertError } = await supabase
         .from('bookings')
         .insert({
@@ -173,6 +185,15 @@ export function BookingsManager({
           custom_reminder: reminder.trim() || null,
           notes: notes.trim() || null,
           status: 'confirmed',
+          // Only send these columns once an advance is taken, so a database
+          // without migration 019 still saves normal bookings.
+          ...(advance > 0
+            ? {
+                advance_amount: advance,
+                advance_mode: advanceMode,
+                advance_paid_at: new Date().toISOString(),
+              }
+            : {}),
         })
         .select('*')
         .single();
@@ -205,6 +226,8 @@ export function BookingsManager({
       setNotes('');
       setPhone('');
       setName('');
+      setAdvanceAmount('');
+      setAdvanceMode('cash');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the booking.');
     } finally {
@@ -248,16 +271,36 @@ export function BookingsManager({
     }
   }
 
+  async function saveAdvance(
+    booking: Booking,
+    amount: number,
+    mode: PaymentSplit['mode']
+  ) {
+    await updateBooking(
+      booking,
+      {
+        advance_amount: amount,
+        advance_mode: amount > 0 ? mode : null,
+        advance_paid_at: amount > 0 ? new Date().toISOString() : null,
+      },
+      'booking.advance'
+    );
+    setAdvanceEdit(null);
+  }
+
   function renderRow(booking: Booking) {
     const style = STATUS_STYLES[booking.status];
     const isOpen =
       booking.status === 'confirmed' || booking.status === 'checked_in';
+    const advance = Math.max(0, Number(booking.advance_amount ?? 0));
+    const editingAdvance = advanceEdit?.id === booking.id;
 
     return (
       <div
         key={booking.id}
-        className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1e1e22] px-4 py-3 last:border-0"
+        className="border-b border-[#1e1e22] last:border-0"
       >
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="min-w-0">
           <p className="text-sm text-zinc-100 truncate">
             {customerNames.get(booking.customer_phone) || 'Guest'}
@@ -414,7 +457,95 @@ export function BookingsManager({
               Cancel
             </button>
           )}
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              setAdvanceEdit(
+                editingAdvance
+                  ? null
+                  : {
+                      id: booking.id,
+                      amount: advance > 0 ? String(advance) : '',
+                      mode:
+                        (booking.advance_mode as PaymentSplit['mode']) ?? 'cash',
+                    }
+              )
+            }
+            className={cn(
+              'text-[11px] cursor-pointer hover:text-zinc-100 disabled:opacity-50',
+              advance > 0 ? 'text-emerald-300' : 'text-zinc-500'
+            )}
+          >
+            {advance > 0
+              ? `Advance ${formatCurrency(advance, currencySymbol)}`
+              : '+ Advance'}
+          </button>
         </div>
+        </div>
+
+        {editingAdvance && advanceEdit && (
+          <div className="flex flex-wrap items-end gap-2 border-t border-[#1e1e22] bg-[#0e0e10] px-4 py-2">
+            <div className="space-y-1">
+              <Label htmlFor={`adv-${booking.id}`}>Advance paid</Label>
+              <Input
+                id={`adv-${booking.id}`}
+                inputMode="decimal"
+                placeholder="0"
+                value={advanceEdit.amount}
+                onChange={(e) =>
+                  setAdvanceEdit({ ...advanceEdit, amount: e.target.value })
+                }
+                className="w-24 font-mono tabular-nums"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={`adv-mode-${booking.id}`}>Mode</Label>
+              <Select
+                id={`adv-mode-${booking.id}`}
+                value={advanceEdit.mode}
+                onChange={(e) =>
+                  setAdvanceEdit({
+                    ...advanceEdit,
+                    mode: e.target.value as PaymentSplit['mode'],
+                  })
+                }
+                className="w-24"
+              >
+                <option value="cash">Cash</option>
+                <option value="upi">UPI</option>
+                <option value="card">Card</option>
+              </Select>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                saveAdvance(
+                  booking,
+                  Math.max(0, Math.round(Number(advanceEdit.amount) || 0)),
+                  advanceEdit.mode
+                )
+              }
+            >
+              Save advance
+            </Button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setAdvanceEdit(null)}
+              className="pb-1 text-[11px] text-zinc-500 hover:text-zinc-200 cursor-pointer"
+            >
+              Close
+            </button>
+            <p className="w-full text-[10px] text-zinc-600">
+              The advance is deducted when this booking&apos;s session is
+              checked out.
+            </p>
+          </div>
+        )}
       </div>
     );
   }
@@ -488,6 +619,31 @@ export function BookingsManager({
                   {mins} min
                 </option>
               ))}
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="b-advance">Advance paid</Label>
+            <Input
+              id="b-advance"
+              inputMode="decimal"
+              placeholder="0"
+              value={advanceAmount}
+              onChange={(e) => setAdvanceAmount(e.target.value)}
+              className="font-mono tabular-nums"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="b-advance-mode">Advance mode</Label>
+            <Select
+              id="b-advance-mode"
+              value={advanceMode}
+              onChange={(e) =>
+                setAdvanceMode(e.target.value as PaymentSplit['mode'])
+              }
+            >
+              <option value="cash">Cash</option>
+              <option value="upi">UPI</option>
+              <option value="card">Card</option>
             </Select>
           </div>
           <div className="space-y-1.5">

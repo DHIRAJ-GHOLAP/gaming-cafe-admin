@@ -28,6 +28,10 @@ export interface ReceiptData {
   discountReason: string | null;
   grossTotal: number;
   netPayable: number;
+  /** Advance collected at booking time, deducted from the bill. */
+  advancePaid?: number;
+  advanceMode?: string | null;
+  /** Amount collected at the counter now. */
   amountPaid: number;
   paymentMode: string;
   closedBy: string;
@@ -89,9 +93,19 @@ export function buildReceiptMessage(data: ReceiptData) {
     );
   }
   lines.push(`*Net payable: ${formatCurrency(data.netPayable, sym)}*`);
-  lines.push(`Paid (${data.paymentMode}): ${formatCurrency(data.amountPaid, sym)}`);
-  if (data.amountPaid < data.netPayable) {
-    lines.push(`Due: ${formatCurrency(data.netPayable - data.amountPaid, sym)}`);
+  const advancePaid = Math.max(0, data.advancePaid ?? 0);
+  if (advancePaid > 0) {
+    lines.push(
+      `Advance paid${data.advanceMode ? ` (${data.advanceMode})` : ''}: -${formatCurrency(
+        advancePaid,
+        sym
+      )}`
+    );
+  }
+  lines.push(`Paid now (${data.paymentMode}): ${formatCurrency(data.amountPaid, sym)}`);
+  const dueNow = Math.max(0, data.netPayable - advancePaid - data.amountPaid);
+  if (dueNow > 0) {
+    lines.push(`Due: ${formatCurrency(dueNow, sym)}`);
   }
   if (data.gstNumber) {
     lines.push(`GSTIN: ${data.gstNumber}`);
@@ -253,15 +267,28 @@ export function Receipt({ data, onClose }: { data: ReceiptData; onClose: () => v
             <span>Net payable</span>
             <span className="tabular-nums">{formatCurrency(data.netPayable, sym)}</span>
           </div>
+          {(data.advancePaid ?? 0) > 0 && (
+            <div className="flex justify-between">
+              <span className="text-zinc-400">
+                Advance paid{data.advanceMode ? ` (${data.advanceMode})` : ''}
+              </span>
+              <span className="tabular-nums text-emerald-300">
+                -{formatCurrency(data.advancePaid ?? 0, sym)}
+              </span>
+            </div>
+          )}
           <div className="flex justify-between">
-            <span className="text-zinc-400">Paid ({data.paymentMode})</span>
+            <span className="text-zinc-400">Paid now ({data.paymentMode})</span>
             <span className="tabular-nums text-zinc-100">{formatCurrency(data.amountPaid, sym)}</span>
           </div>
-          {data.amountPaid < data.netPayable && (
+          {data.netPayable - (data.advancePaid ?? 0) - data.amountPaid > 0 && (
             <div className="flex justify-between">
               <span className="text-zinc-400">Due</span>
               <span className="tabular-nums text-amber-300">
-                {formatCurrency(data.netPayable - data.amountPaid, sym)}
+                {formatCurrency(
+                  data.netPayable - (data.advancePaid ?? 0) - data.amountPaid,
+                  sym
+                )}
               </span>
             </div>
           )}

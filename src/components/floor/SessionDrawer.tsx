@@ -2,7 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { cn, formatCurrency, formatDurationClock } from '@/lib/utils';
+import {
+  cn,
+  formatCurrency,
+  formatDurationClock,
+  parseLocalDateTime,
+  toDateInput,
+  toTimeInput,
+} from '@/lib/utils';
 import {
   computeControllerSeconds,
   computeSessionBill,
@@ -24,6 +31,7 @@ import { type ReceiptData, buildReceiptMessage } from '@/components/floor/Receip
 import { buildWhatsAppLink } from '@/lib/whatsapp';
 import { Input, Label, Select } from '@/components/ui/input';
 import type {
+  Booking,
   CafeSettings,
   Customer,
   GameCatalogItem,
@@ -103,6 +111,9 @@ export function SessionDrawer({
   const [phone, setPhone] = useState(customer?.phone ?? '');
   const [name, setName] = useState(customer?.name ?? '');
   const [minutes, setMinutes] = useState(60);
+  // A customer may already be playing when staff add the session.
+  const [lateStart, setLateStart] = useState(false);
+  const [lateStartTime, setLateStartTime] = useState('');
   const [gameIds, setGameIds] = useState<string[]>([]);
   const [pads, setPads] = useState(0);
   const [playType, setPlayType] = useState<'single' | 'multi'>('single');
@@ -255,6 +266,7 @@ export function SessionDrawer({
           foodSubtotal,
           discountType,
           discountValue: discountValueNum,
+          advancePaid: Number(session.advance_amount ?? 0),
         })
       : null;
 
@@ -293,6 +305,25 @@ export function SessionDrawer({
 
     const clientSessionId = crypto.randomUUID();
 
+    let lateStartIso: string | null = null;
+    if (lateStart) {
+      const parsed = parseLocalDateTime(toDateInput(nowMs), lateStartTime);
+      if (!parsed) {
+        setError('Pick the time the customer started playing.');
+        return;
+      }
+      const lateMs = parsed.getTime();
+      if (lateMs > nowMs - 60_000) {
+        setError('The late start time must be in the past.');
+        return;
+      }
+      if (lateMs < nowMs - 18 * 3_600_000) {
+        setError('A late start can go back at most 18 hours.');
+        return;
+      }
+      lateStartIso = new Date(lateMs).toISOString();
+    }
+
     await run(
       async () => {
       // Two counters could otherwise start two live sessions on one station.
@@ -323,6 +354,20 @@ export function SessionDrawer({
       );
       throwOn(customerError);
 
+      // Claim the booking for this station, so its advance is deducted from
+      // the bill at checkout.
+      const startMs = new Date(lateStartIso ?? new Date().toISOString()).getTime();
+      const { data: bookingRows } = await supabase
+        .from('bookings')
+        .select('*')
+        .eq('station_id', station.id)
+        .in('status', ['confirmed', 'checked_in'])
+        .gte('start_time', new Date(startMs - 12 * 3_600_000).toISOString())
+        .lte('start_time', new Date(startMs + 2 * 3_600_000).toISOString())
+        .order('start_time', { ascending: true });
+      const bookingList = (bookingRows ?? []) as Booking[];
+      const linkedBooking = bookingList.find((b) => !b.session_id) ?? null;
+
       const { data: inserted, error: insertError } = await supabase
         .from('sessions')
         .upsert(
@@ -337,6 +382,19 @@ export function SessionDrawer({
           game_ids: gameIds,
           status: 'active',
           created_by: profile.id,
+          // A late start keeps the earlier start time, so the bill covers the
+          // time the customer already played.
+          ...(lateStartIso ? { started_at: lateStartIso } : {}),
+          ...(linkedBooking
+            ? {
+                booking_id: linkedBooking.id,
+                advance_amount: Math.max(
+                  0,
+                  Number(linkedBooking.advance_amount ?? 0)
+                ),
+                advance_mode: linkedBooking.advance_mode ?? null,
+              }
+            : {}),
         }, { onConflict: 'id' })
         .select('id, started_at')
         .single();
@@ -376,6 +434,20 @@ export function SessionDrawer({
         );
       }
 
+      if (linkedBooking) {
+        const { error: bookingLinkError } = await supabase
+          .from('bookings')
+          .update({ status: 'checked_in', session_id: inserted.id })
+          .eq('id', linkedBooking.id);
+        if (bookingLinkError) {
+          // Advance columns may not exist yet on an older database.
+          await supabase
+            .from('bookings')
+            .update({ status: 'checked_in' })
+            .eq('id', linkedBooking.id);
+        }
+      }
+
       await supabase.from('audit_logs').insert({
         actor_id: profile.id,
         action: 'session.start',
@@ -388,13 +460,16 @@ export function SessionDrawer({
           minutes,
           game_ids: gameIds,
           hourly_rate: rate,
+          late_start: lateStartIso,
+          booking_id: linkedBooking?.id ?? null,
+          advance_amount: Number(linkedBooking?.advance_amount ?? 0),
         },
       });
 
       onClose();
     }, {
       kind: 'session.start',
-      payload: { sessionId: clientSessionId, phone, name, minutes, gameIds, pads, profileId: profile.id },
+      payload: { sessionId: clientSessionId, phone, name, minutes, gameIds, pads, profileId: profile.id, startedAt: lateStartIso },
     });
   }
 
@@ -727,7 +802,8 @@ export function SessionDrawer({
   async function handleCheckout() {
     if (!session || !timer) return;
 
-    const netPayable = previewBill?.netPayable ?? 0;
+    // The booking advance is already collected, so only the balance is left.
+    const balanceDue = previewBill?.balanceDue ?? 0;
     const isHappyHourDiscount =
       happyHourActive &&
       discountType === 'percent' &&
@@ -749,11 +825,11 @@ export function SessionDrawer({
       paymentMode === 'due'
         ? 0
         : amountPaidInput.trim() === ''
-          ? netPayable
+          ? balanceDue
           : Math.max(0, Number(amountPaidInput) || 0);
 
-    if (paidNow > netPayable) {
-      setError('Paid amount cannot exceed the payable total.');
+    if (paidNow > balanceDue) {
+      setError('Paid amount cannot exceed the balance after the advance.');
       return;
     }
 
@@ -796,10 +872,27 @@ export function SessionDrawer({
         foodSubtotal,
         discountType,
         discountValue: discountValueNum,
+        advancePaid: Number(session.advance_amount ?? 0),
       });
 
-      const splits: PaymentSplit[] =
-        paidNow > 0 ? [{ mode: paymentMode, amount: paidNow }] : [];
+      // The advance was collected earlier; count it as income once, here.
+      const advanceApplied = closing.advanceAmount;
+      const receivedTotal = Math.min(
+        closing.netPayable,
+        advanceApplied + paidNow
+      );
+      const splits: PaymentSplit[] = [
+        ...(advanceApplied > 0
+          ? [
+              {
+                mode:
+                  (session.advance_mode as PaymentSplit['mode']) ?? 'cash',
+                amount: advanceApplied,
+              },
+            ]
+          : []),
+        ...(paidNow > 0 ? [{ mode: paymentMode, amount: paidNow }] : []),
+      ];
 
       const { error: closeError } = await supabase
         .from('sessions')
@@ -813,7 +906,7 @@ export function SessionDrawer({
           gaming_subtotal: closing.gamingSubtotal,
           food_subtotal: closing.foodSubtotal,
           final_total: closing.netPayable,
-          amount_paid: paidNow,
+          amount_paid: receivedTotal,
           payment_splits: splits,
           closed_by: profile.id,
         })
@@ -841,7 +934,9 @@ export function SessionDrawer({
           discount_value: discountValueNum,
           discount_reason: discountReason.trim() || null,
           final_total: closing.netPayable,
-          amount_paid: paidNow,
+          amount_paid: receivedTotal,
+          amount_paid_now: paidNow,
+          advance_amount: advanceApplied,
           payment_mode: paymentMode,
         },
       });
@@ -921,6 +1016,8 @@ export function SessionDrawer({
         discountReason: discountReason.trim() || null,
         grossTotal: closing.grossTotal,
         netPayable: closing.netPayable,
+        advancePaid: closing.advanceAmount,
+        advanceMode: session.advance_mode ?? null,
         amountPaid: paidNow,
         paymentMode,
         closedBy: profile.full_name,
@@ -1224,6 +1321,41 @@ export function SessionDrawer({
               </div>
             </div>
 
+            <div className="space-y-2">
+              <Label>Late start</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !lateStart;
+                    setLateStart(next);
+                    if (next && !lateStartTime) {
+                      setLateStartTime(toTimeInput(nowMs - 30 * 60_000));
+                    }
+                  }}
+                  className={cn(
+                    'rounded-md border px-2.5 py-1 text-[11px] transition-colors cursor-pointer',
+                    lateStart
+                      ? 'border-[#5a5a63] text-zinc-100'
+                      : 'border-[#1e1e22] text-zinc-500 hover:text-zinc-200'
+                  )}
+                >
+                  {lateStart ? 'Late start on' : 'Customer already playing'}
+                </button>
+                <Input
+                  type="time"
+                  value={lateStartTime}
+                  onChange={(e) => setLateStartTime(e.target.value)}
+                  disabled={!lateStart}
+                  className="w-28 font-mono tabular-nums"
+                />
+              </div>
+              <p className="text-[10px] text-zinc-600">
+                Staff forgot the booking? Set the time the customer started. The
+                bill counts from that time.
+              </p>
+            </div>
+
             {canBillControllers && (
               <div className="space-y-2">
                 <Label>Playing type</Label>
@@ -1378,7 +1510,8 @@ export function SessionDrawer({
                           session.extra_controller_rate_snapshot,
                         controllerSeconds: liveControllerSeconds,
                         foodSubtotal,
-                      }).netPayable,
+                        advancePaid: Number(session.advance_amount ?? 0),
+                      }).balanceDue,
                       currencySymbol
                     )}
                   </p>
@@ -1886,7 +2019,7 @@ export function SessionDrawer({
                     </Select>
                     <Input
                       inputMode="decimal"
-                      placeholder={String(previewBill.netPayable)}
+                      placeholder={String(previewBill.balanceDue)}
                       value={amountPaidInput}
                       onChange={(e) => setAmountPaidInput(e.target.value)}
                       disabled={paymentMode === 'due'}
@@ -1895,10 +2028,23 @@ export function SessionDrawer({
                   </div>
                 </div>
 
+                {previewBill.advanceAmount > 0 && (
+                  <div className="flex justify-between text-[12px]">
+                    <span className="text-zinc-500">
+                      Advance paid{session.advance_mode ? ` (${session.advance_mode})` : ''}
+                    </span>
+                    <span className="font-mono tabular-nums text-emerald-300">
+                      -{formatCurrency(previewBill.advanceAmount, currencySymbol)}
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex justify-between border-t border-[#1e1e22] pt-3">
-                  <span className="text-sm text-zinc-400">Payable</span>
+                  <span className="text-sm text-zinc-400">
+                    {previewBill.advanceAmount > 0 ? 'Balance to collect' : 'Payable'}
+                  </span>
                   <span className="font-mono text-xl tabular-nums text-zinc-50">
-                    {formatCurrency(previewBill.netPayable, currencySymbol)}
+                    {formatCurrency(previewBill.balanceDue, currencySymbol)}
                   </span>
                 </div>
 
